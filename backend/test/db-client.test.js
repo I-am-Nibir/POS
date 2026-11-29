@@ -83,4 +83,30 @@ describe('database স্তর', () => {
     await assert.rejects(stray, /missing await/);
     assert.deepEqual(await rows(), []);
   });
+  test('প্রতিটা schema-র query ও lock আলাদা; দোকান না বাছলে query হয় না', async () => {
+    const two = createDb({ connectionString: database.url, max: 4, schema: null });
+    try {
+      await assert.rejects(two.prepare('select 1').get(), /No shop selected/);
+      assert.throws(() => two.inSchema('shop_1;drop', () => {}), /Bad schema name/);
+      for (const n of ['one', 'two']) {
+        await two.pool.query(`create schema ${n}; create table ${n}.who(name text); insert into ${n}.who values('${n}')`);
+      }
+      const read = n => two.inSchema(n, async () => (await two.prepare('select name from who').get()).name);
+      const names = Array.from({ length: 30 }, (_, i) => (i % 2 ? 'one' : 'two'));
+      assert.deepEqual(await Promise.all(names.map(read)), names);
+      await assert.rejects(two.inSchema('one', two.transaction(async () => two.inSchema('two', () => two.prepare('select 1').get()))), /two shops/);
+      // "one"-এর লম্বা transaction চলাকালে "two" লিখতে পারে, কিন্তু "one"-এর দ্বিতীয়টা অপেক্ষা করে
+      let release; const held = new Promise(r => { release = r; });
+      const order = [];
+      const write = (n, label, wait) => two.inSchema(n, () => two.transaction(async () => { await wait; order.push(label); })());
+      let started; const inside = new Promise(r => { started = r; });
+      const first = two.inSchema('one', () => two.transaction(async () => { started(); await held; order.push('one-a'); })());
+      await inside;
+      const second = write('one', 'one-b');
+      await write('two', 'two');
+      release();
+      await Promise.all([first, second]);
+      assert.deepEqual(order, ['two', 'one-a', 'one-b']);
+    } finally { await two.close(); }
+  });
 });

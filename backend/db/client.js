@@ -3,9 +3,11 @@
 //   await db.transaction(async () => { ... })()  পড়ে-লেখার কাজ
 //   await db.snapshot(async () => { ... })()     শুধু পড়া, সব query একই মুহূর্তের data দেখে
 //
-// লেখার transaction-গুলো advisory lock দিয়ে একটার পর একটা চলে। তাই "আগে দেখো, তারপর লেখো"
-// (স্টক, বাকি, credit, coupon, shift) নিরাপদ থাকে। এক দোকানের জন্য এটা যথেষ্ট;
-// multi-tenant করার সময় lock-টা দোকানপ্রতি আলাদা করতে হবে।
+// একই দোকানের লেখার transaction-গুলো advisory lock দিয়ে একটার পর একটা চলে। তাই "আগে দেখো, তারপর লেখো"
+// (স্টক, বাকি, credit, coupon, shift) নিরাপদ থাকে। আলাদা দোকান একে অন্যকে আটকায় না।
+//
+// প্রতিটা দোকানের table আলাদা PostgreSQL schema-তে থাকে। db.inSchema(name, fn)-এর ভেতরের সব query
+// শুধু সেই schema দেখে। server-এ কোনো default schema নেই, তাই দোকান না বেছে query করলে error হয়।
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { Pool, types } = require('pg');
 
@@ -38,10 +40,30 @@ function translate(sql, args) {
   return { text, values };
 }
 
-function createDb({ connectionString, max = 10 }) {
+const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+
+// schema: inSchema ছাড়া query কোন schema দেখবে। null দিলে inSchema বাধ্যতামূলক।
+function createDb({ connectionString, max = 10, schema: defaultSchema = 'public' }) {
   const pool = new Pool({ connectionString, max, connectionTimeoutMillis: 15000, statement_timeout: 30000 });
   pool.on('error', e => console.error('Idle database connection error:', e.message));
   const context = new AsyncLocalStorage();
+  const tenant = new AsyncLocalStorage();
+  const currentSchema = () => {
+    const name = tenant.getStore() ?? defaultSchema;
+    if (!name) throw new Error('No shop selected for this database query');
+    return name;
+  };
+  // pool-এর connection আগের দোকানের search_path ধরে রাখে, তাই ব্যবহারের আগে মিলিয়ে নিতে হয়
+  async function connect(schema) {
+    const client = await pool.connect();
+    try {
+      if (client.dokanSchema !== schema) {
+        await client.query(`set search_path to ${schema}`);
+        client.dokanSchema = schema;
+      }
+    } catch (e) { client.release(e); throw e; }
+    return client;
+  }
   // শুধু test-এর জন্য: প্রতিটা query-র আগে এলোমেলো দেরি, যাতে request-গুলো একে অন্যের মাঝে ঢোকে
   const jitter = Number(process.env.DB_TEST_JITTER_MS || 0);
 
@@ -50,18 +72,31 @@ function createDb({ connectionString, max = 10 }) {
     const tx = context.getStore();
     // await ছাড়া রেখে যাওয়া কাজ transaction শেষে চুপচাপ চলতে দেওয়া হয় না
     if (tx?.done) throw new Error('Database used after its transaction finished (missing await?)');
-    return (tx?.client || pool).query(text, values);
+    const schema = currentSchema();
+    if (tx) {
+      if (tx.schema !== schema) throw new Error('A transaction cannot use two shops');
+      return tx.client.query(text, values);
+    }
+    const client = await connect(schema);
+    let broken;
+    try { return await client.query(text, values); }
+    catch (e) { if (!e.severity) broken = e; throw e; }
+    finally { client.release(broken); }
   }
 
   const within = (begin, lock) => work => async (...args) => {
     const outer = context.getStore();
-    if (outer && !outer.done) return work(...args); // ভেতরের transaction বাইরেরটার অংশ হয়
-    const client = await pool.connect();
-    const tx = { client, done: false };
+    const schema = currentSchema();
+    if (outer && !outer.done) { // ভেতরের transaction বাইরেরটার অংশ হয়
+      if (outer.schema !== schema) throw new Error('A transaction cannot use two shops');
+      return work(...args);
+    }
+    const client = await connect(schema);
+    const tx = { client, schema, done: false };
     let broken;
     try {
       await client.query(begin);
-      if (lock) await client.query('select pg_advisory_xact_lock($1)', [WRITE_LOCK]);
+      if (lock) await client.query('select pg_advisory_xact_lock($1, hashtext($2))', [WRITE_LOCK, schema]);
       const result = await context.run(tx, () => work(...args));
       await client.query('commit');
       return result;
@@ -76,6 +111,10 @@ function createDb({ connectionString, max = 10 }) {
 
   return {
     pool,
+    inSchema(schema, work) {
+      if (!SCHEMA_NAME.test(schema)) throw new Error('Bad schema name: ' + schema);
+      return tenant.run(schema, work);
+    },
     prepare(sql) {
       const exec = async (args, suffix = '') => {
         const { text, values } = translate(sql, args);

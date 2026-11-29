@@ -51,7 +51,9 @@ describe('database migration', () => {
   test('server চালু হলে migration নিজে চলে; আবার চালু করলেও ঠিক থাকে', async () => {
     const s = await start();
     try {
-      assert.ok((await s.db(d => d.prepare('select count(*) n from schema_migrations').get())).n >= 1);
+      assert.ok((await s.db(d => d.prepare('select count(*) n from platform.schema_migrations').get())).n >= 1);
+      await s.users();
+      assert.equal((await s.db(d => d.prepare('select count(*) n from schema_migrations').get())).n, loadMigrations().length);
     } finally { await s.stop(); }
   });
 });

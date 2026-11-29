@@ -27,10 +27,12 @@ const freePort = () => new Promise((ok, no) => {
   s.listen(0, () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 
-async function start(env = {}) {
+// prepare: server চালুর আগে database সাজানোর সুযোগ (যেমন আগের version-এর data)
+async function start(env = {}, { prepare } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dokan-test-'));
   const database = await tempDatabase(), port = await freePort();
-  const direct = createDb({ connectionString: database.url, max: 1 });
+  if (prepare) await prepare(database.url);
+  const direct = createDb({ connectionString: database.url, max: 1, schema: 'shop_1' }); // প্রথম দোকান
   const childEnv = { ...process.env, DATABASE_URL: database.url, DB_POOL_MAX: '5', PORT: String(port), JWT_SECRET: 'test-secret', SETUP_KEY: '', TZ_OFFSET: '', HTTPS: '', ...env };
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: childEnv, cwd: dir });
   let out = '';
@@ -68,8 +70,8 @@ async function start(env = {}) {
     return r.body;
   }
   // login rate limit এড়াতে প্রতি login-এ আলাদা client IP
-  const login = (username, password = PASSWORD) =>
-    call('POST', '/api/login', { body: { username, password }, headers: { 'x-forwarded-for': `10.0.${ip >> 8}.${ip++ & 255}` } });
+  const login = (username, password = PASSWORD, shop = 'main') =>
+    call('POST', '/api/login', { body: { shop, username, password }, headers: { 'x-forwarded-for': `10.0.${ip >> 8}.${ip++ & 255}` } });
 
   const api = {
     call, expect, login, stop, databaseUrl: database.url,
@@ -80,8 +82,9 @@ async function start(env = {}) {
   };
 
   // admin, manager, cashier তৈরি করে token ফেরত দেয়
+  api.setupBody = (extra = {}) => ({ shop: 'main', shopName: 'Main Shop', username: 'admin', password: PASSWORD, ...extra });
   api.users = async () => {
-    const admin = (await api.post('/api/setup', { username: 'admin', password: PASSWORD })).token;
+    const admin = (await api.post('/api/setup', api.setupBody())).token;
     const t = { admin };
     for (const role of ['manager', 'cashier']) {
       await api.post('/api/users', { username: role, password: PASSWORD, role }, admin);

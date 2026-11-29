@@ -12,11 +12,11 @@ describe('setup, login ও user', () => {
     assert.deepEqual(await s.get('/api/setup/status'), { needed: true, keyRequired: true });
   });
   test('ভুল setup key বা ছোট password দিয়ে admin বানানো যায় না', async () => {
-    await s.expect(403, 'POST', '/api/setup', { body: { username: 'admin', password: PASSWORD, key: 'wrong' } });
-    await s.expect(400, 'POST', '/api/setup', { body: { username: 'admin', password: 'short', key: 'open-sesame' } });
+    await s.expect(403, 'POST', '/api/setup', { body: s.setupBody({ key: 'wrong' }) });
+    await s.expect(400, 'POST', '/api/setup', { body: s.setupBody({ password: 'short', key: 'open-sesame' }) });
   });
   test('setup শুধু একবার হয়', async () => {
-    const body = { username: 'admin', password: PASSWORD, key: 'open-sesame' };
+    const body = s.setupBody({ key: 'open-sesame' });
     const r = await s.post('/api/setup', body);
     assert.equal(r.user.role, 'admin');
     await s.expect(409, 'POST', '/api/setup', { body });
@@ -37,7 +37,7 @@ describe('setup, login ও user', () => {
     assert.equal((await s.login('nobody')).status, 401);
   });
   test('একই IP থেকে ১০ বারের বেশি login আটকে যায়', async () => {
-    const opts = { body: { username: 'admin', password: 'wrong' }, headers: { 'x-forwarded-for': '192.0.2.50' } };
+    const opts = { body: { shop: 'main', username: 'admin', password: 'wrong' }, headers: { 'x-forwarded-for': '192.0.2.50' } };
     for (let i = 0; i < 10; i++) await s.expect(401, 'POST', '/api/login', opts);
     await s.expect(429, 'POST', '/api/login', opts);
   });

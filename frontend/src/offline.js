@@ -1,11 +1,13 @@
 import {api} from './App.jsx';
+import {shopCode,shopKey} from './store.js';
 export const isNet=e=>!navigator.onLine||e instanceof TypeError||e instanceof SyntaxError;
 const j=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-export const cacheGet=k=>j('c:'+k,[]);export const cacheSet=(k,v)=>{try{localStorage.setItem('c:'+k,JSON.stringify(v))}catch{}};
-export const qget=()=>j('queue',[]);export const qadd=s=>localStorage.setItem('queue',JSON.stringify([...qget(),s]));
-const qdel=k=>localStorage.setItem('queue',JSON.stringify(qget().filter(x=>x.key!==k)));
+export const cacheGet=k=>j(shopKey('c:'+k),[]);export const cacheSet=(k,v)=>{try{localStorage.setItem(shopKey('c:'+k),JSON.stringify(v))}catch{}};
+export const qget=(code=shopCode())=>j(shopKey('queue',code),[]);export const qadd=s=>localStorage.setItem(shopKey('queue'),JSON.stringify([...qget(),s]));
+const qdel=(k,code)=>localStorage.setItem(shopKey('queue',code),JSON.stringify(qget(code).filter(x=>x.key!==k)));
 let running=false;
-export async function syncQueue(){if(running)return{done:0,failed:[]};running=true;let done=0;const failed=[];
- try{for(const s of qget()){try{await api('/sales',{method:'POST',body:s});done++;qdel(s.key)}
-  catch(e){if(isNet(e))break;failed.push({err:e.message});localStorage.setItem('failed',JSON.stringify([...j('failed',[]),{...s,err:e.message}]));qdel(s.key)}}}
+export async function syncQueue(){if(running)return{done:0,failed:[]};running=true;let done=0;const failed=[],code=shopCode();
+ // পাঠানোর মাঝে logout বা অন্য দোকানে login হলে থেমে যায়; বাকিগুলো queue-তেই থাকে
+ try{for(const s of qget(code)){if(shopCode()!==code)break;try{await api('/sales',{method:'POST',body:s});done++;qdel(s.key,code)}
+  catch(e){if(isNet(e)||shopCode()!==code)break;failed.push({err:e.message});localStorage.setItem(shopKey('failed',code),JSON.stringify([...j(shopKey('failed',code),[]),{...s,err:e.message}]));qdel(s.key,code)}}}
  finally{running=false}return{done,failed}}

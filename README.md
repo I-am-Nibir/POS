@@ -2,8 +2,20 @@
 PostgreSQL lagbe. Docker thakle:
   docker run -d --name dokan-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 -v dokan-pg:/var/lib/postgresql/data postgres:16
 Backend:  cd backend && npm install && DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres JWT_SECRET=$(openssl rand -hex 32) npm start
-First run: open the site -> 'First-time setup' screen -> create your own admin account (no default password exists).
-Optional: set SETUP_KEY so only you can complete the first-time setup on a public URL.
+First run: open the site -> 'First-time setup' screen -> shop name, shop code, and your own admin account (no default password exists).
+
+## Onek dokan (multi-tenant)
+- Login-e lage: dokaner code + username + password. Username/SKU/phone protiti dokane alada bhabe cholte pare.
+- SETUP_KEY na dile shudhu prothom dokan khola jay. Dile login page-e "Notun dokan khulun" ashe, ar key jana lage.
+  Public URL-e SETUP_KEY obosshoi din, noile prothom dokan je kew khule felte pare.
+- Dokaner list `platform.shops` table-e; protiti dokaner data `shop_<id>` schema-te.
+
+## Super Admin
+- Environment variable din: `SUPER_ADMIN_PASSWORD` (kompokkhe 12 okkhor), icche hole `SUPER_ADMIN_USER` (default `superadmin`).
+- Tarpor `https://apnar-site/super` khulun. Dokan dekha, notun dokan, chalu/bondho, ar user-er password reset.
+- Password bodlate variable bodle redeploy korun; ager session batil hobe. Variable na thakle Super Admin bondho thake.
+- Ager (ek dokan) version theke update korle purono data nije "main" code-er dokan hoye jay. Er pore purono version-e fera jabe na
+  (purono code data dekhte pabe na), tai ashol data thakle age backup nin.
 Frontend: cd frontend && npm install && npm run dev  -> http://localhost:5173
 Production: frontend-e `npm run build` korle backend nijei dist serve korbe.
 
@@ -46,5 +58,7 @@ GitHub-e push korle `.github/workflows/test.yml` nije test chalay.
 ## Database migration
 Server chalu hole `backend/db/migrations/` er notun file gulo nije cholbe.
 - Schema bodlate notun file jog korun: `002_short_name.js`, vitore `exports.up = db => db.query('...')`. Chole jaoa file bodlaben na.
+- `migrations/` protiti dokaner schema-te alada chole; shob dokaner sadharon table-er jonno `platform/`.
+- SQL-e schema-r naam likhben na (`public.` ba `shop_1.`); app nijei dokan bose dey. `platform` table porte `db.inSchema('platform', ...)`.
 - Data thaka database-e notun migration deploy korar age nije backup nin (`pg_dump "$DATABASE_URL" > backup.sql`). App nije backup ney na.
 - Migration fail korle rollback hoy ebong server chalu hoy na.

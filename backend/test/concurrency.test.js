@@ -12,7 +12,7 @@ describe('একসাথে অনেক request', () => {
   const post = (url, body, token = t.admin) => s.call('POST', url, { token, body });
 
   test('একসাথে setup এলেও admin একজনই', async () => {
-    const r = await many(5, i => s.call('POST', '/api/setup', { body: { username: `owner${i}`, password: PASSWORD } }));
+    const r = await many(5, i => s.call('POST', '/api/setup', { body: s.setupBody({ username: `owner${i}` }) }));
     assert.deepEqual(statuses(r), { 200: 1, 409: 4 });
     t = { admin: r.find(x => x.status === 200).body.token };
     s.tokens = t;
