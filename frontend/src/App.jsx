@@ -1,5 +1,6 @@
 import {__} from './i18n.js';
 import { rl, srv, lang, setLang } from './i18n.js';
+import { adoptOldStorage } from './store.js';
 import { useState, useEffect } from 'react';
 import JsBarcode from 'jsbarcode';
 import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard } from 'lucide-react';
@@ -27,6 +28,7 @@ const S = {
     cursor: 'pointer'
   };
 const tok = () => sessionStorage.getItem('t');
+adoptOldStorage();
 export async function api(p, o = {}) {
   const r = await fetch('/api' + p, {
     ...o,
@@ -90,7 +92,7 @@ export default function App() {
    {NAV.filter(n=>n.show).map(item=>item.children ? <div className="nav-group" key={item.id}><button className={'nav-parent '+(item.children.some(c=>c.id===tab)?'on':'')} title={item.label} onClick={()=>setExpanded(x=>({...x,[item.id]:!x[item.id]}))}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span><ChevronDown className={'nav-chevron '+(expanded[item.id]?'open':'')} size={15}/></button>{expanded[item.id]&&<div className="nav-children">{item.children.filter(c=>c.show).map(c=>renderNavItem(c,true))}</div>}</div> : renderNavItem(item))}
    <div style={{
         flex: 1
-      }} /><div className="who"><span>{user.username} · {rl(user.role)}</span></div>
+      }} /><div className="who"><span>{user.shop?.name} ({user.shop?.code})<br />{user.username} · {rl(user.role)}</span></div>
    <LangSwitch /><button title={__("থিম")} onClick={() => {
         localStorage.setItem('dashTheme', dark ? 'light' : 'dark');
         setDark(!dark);
@@ -102,6 +104,7 @@ export default function App() {
   <main className={'main' + (dark ? ' dark' : '')}>{tab === 'pos' ? <SellPOS /> : <><h2 className="ptitle">{label}</h2><div className="page">
    {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}</div></>}</main></div>;
 }
+const lastShop = () => { try { return localStorage.getItem('lastShop') || ''; } catch { return ''; } };
 function LangSwitch({
   style
 }) {
@@ -111,13 +114,16 @@ function Auth({
   onLogin
 }) {
   const [st, setSt] = useState(null);
-  const [f, setF] = useState({
+  const [f, setF] = useState(() => ({
+    shop: lastShop(),
+    shopName: '',
     username: '',
     password: '',
     confirm: '',
     key: ''
-  });
+  }));
   const [e, setE] = useState('');
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     fetch('/api/setup/status').then(r => r.json()).then(setSt).catch(() => setSt({
       needed: false
@@ -126,18 +132,27 @@ function Auth({
   const done = r => {
     sessionStorage.setItem('t', r.token);
     sessionStorage.setItem('u', JSON.stringify(r.user));
+    try { localStorage.setItem('lastShop', r.user.shop.code); } catch {}
+    adoptOldStorage();
     onLogin(r.user);
   };
+  const creating = !!st && (st.needed || adding);
   const go = async ev => {
     ev.preventDefault();
     setE('');
     try {
-      if (st.needed) {
+      const shop = f.shop.trim().toLowerCase();
+      if (!shop) return setE(__("দোকানের code লিখুন"));
+      if (creating) {
+        if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(shop)) return setE(__("দোকানের code-এ শুধু ইংরেজি অক্ষর, সংখ্যা ও - চলবে (২ থেকে ৩০টা)"));
+        if (!f.shopName.trim()) return setE(__("দোকানের নাম লিখুন"));
         if (f.password.length < 8) return setE(__("পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে"));
         if (f.password !== f.confirm) return setE(__("দুটি পাসওয়ার্ড মেলেনি"));
         done(await api('/setup', {
           method: 'POST',
           body: {
+            shop,
+            shopName: f.shopName,
             username: f.username,
             password: f.password,
             key: f.key || undefined
@@ -146,6 +161,7 @@ function Auth({
       } else done(await api('/login', {
         method: 'POST',
         body: {
+          shop,
           username: f.username,
           password: f.password
         }
@@ -170,16 +186,18 @@ function Auth({
       }}>Dokan POS</div>
   <h3 style={{
         margin: 0
-      }}>{st.needed ? __("প্রথমবার সেটআপ") : __("লগইন")}</h3>{st.needed && <p style={{
+      }}>{st.needed ? __("প্রথমবার সেটআপ") : creating ? __("নতুন দোকান") : __("লগইন")}</h3>{creating && <p style={{
         margin: 0,
         opacity: .7,
         fontSize: 13
       }}>{__("আপনার অ্যাডমিন অ্যাকাউন্ট তৈরি করুন। এটাই মূল অ্যাকাউন্ট হবে।")}</p>}
+  {creating && <input placeholder={__("দোকানের নাম")} value={f.shopName} onChange={set('shopName')} />}
+  <input placeholder={__("দোকানের code")} autoCapitalize="none" value={f.shop} onChange={set('shop')} />
   <input autoFocus placeholder={__("ইউজারনেম")} value={f.username} onChange={set('username')} />
   <input type="password" placeholder={__("পাসওয়ার্ড")} value={f.password} onChange={set('password')} />
-  {st.needed && <input type="password" placeholder={__("পাসওয়ার্ড আবার লিখুন")} value={f.confirm} onChange={set('confirm')} />}
-  {st.needed && st.keyRequired && <input placeholder={__("সেটআপ কী")} value={f.key} onChange={set('key')} />}
-  <button style={btn}>{st.needed ? __("অ্যাকাউন্ট তৈরি করুন") : __("প্রবেশ")}</button>{e && <span style={{
+  {creating && <input type="password" placeholder={__("পাসওয়ার্ড আবার লিখুন")} value={f.confirm} onChange={set('confirm')} />}
+  {creating && st.keyRequired && <input placeholder={__("সেটআপ কী")} value={f.key} onChange={set('key')} />}
+  <button style={btn}>{creating ? __("অ্যাকাউন্ট তৈরি করুন") : __("প্রবেশ")}</button>{!st.needed && st.keyRequired && <button type="button" style={{ ...btn, background: 'transparent', color: 'inherit', textDecoration: 'underline' }} onClick={() => { setAdding(!adding); setE(''); setF({ ...f, shop: adding ? lastShop() : '', password: '', confirm: '' }); }}>{adding ? __("লগইনে ফিরে যান") : __("নতুন দোকান খুলুন")}</button>}{e && <span style={{
         color: '#f87171'
       }}>{e}</span>}</form></div>;
 }

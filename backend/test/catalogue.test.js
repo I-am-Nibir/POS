@@ -89,6 +89,6 @@ describe('ভুল input database পর্যন্ত গেলেও server 
     await s.expect(400, 'GET', '/api/reports/detail?from=2026-13-45', { token: t.admin });
     await s.expect(400, 'POST', '/api/products', { token: t.admin, body: { name: 'Huge', sku: 'HUGE', price: 1e20 } });
     await s.expect(400, 'POST', '/api/customers', { token: t.admin, body: { name: 'a\u0000b' } });
-    await s.expect(401, 'POST', '/api/login', { body: { username: "' or 1=1 --", password: 'x' } });
+    await s.expect(401, 'POST', '/api/login', { body: { shop: 'main', username: "' or 1=1 --", password: 'x' } });
   });
 });

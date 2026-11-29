@@ -4,6 +4,7 @@ import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder } from '
 import { api, receipt } from './App.jsx';
 import { CameraScan } from './Extra2.jsx';
 import { isNet, qget, qadd, syncQueue, cacheGet, cacheSet } from './offline.js';
+import { shopKey } from './store.js';
 const r2 = n => Math.round(n * 100) / 100,
   tk = n => __("৳") + Number(n || 0).toLocaleString('en-IN');
 const beep = ok => {
@@ -53,7 +54,7 @@ export default function Sell() {
     [msg, setMsg] = useState(null),
     [last, setLast] = useState(null),
     [busy, setBusy] = useState(false);
-  const [held, setHeld] = useState(() => JSON.parse(localStorage.getItem('held') || '[]')),
+  const [held, setHeld] = useState(() => JSON.parse(localStorage.getItem(shopKey('held')) || '[]')),
     [showHeld, setShowHeld] = useState(false),
     [light, setLight] = useState(() => localStorage.getItem('posTheme') === 'light');
   const [sel, setSel] = useState(-1),
@@ -212,7 +213,7 @@ export default function Sell() {
       cart, cust, redeemPoints, t: Date.now(), n: lines.length, total, disc, applied, cd, code, gcode, gApplied, gift, creditCode, creditApplied, creditBalance, voucherCode, voucherApplied, voucherBalance, tender, method,
       customerName: cs.find(c => String(c.id) === String(cust))?.name || __('খুচরা ক্রেতা')
     }];
-    localStorage.setItem('held', JSON.stringify(h));
+    localStorage.setItem(shopKey('held'), JSON.stringify(h));
     setHeld(h);
     clear();
     setMsg({
@@ -255,7 +256,7 @@ export default function Sell() {
     setCode(h.code || ''); setGcode(h.gcode || ''); setGApplied(h.gApplied || ''); setGift(h.gift || 0); setCreditCode(h.creditCode||''); setCreditApplied(h.creditApplied||''); setCreditBalance(h.creditBalance||0); setVoucherCode(h.voucherCode||''); setVoucherApplied(h.voucherApplied||''); setVoucherBalance(h.voucherBalance||0);
     setTender(h.tender || ''); setMethod(h.method || 'cash');
     const r = held.filter((_, k) => k !== i);
-    localStorage.setItem('held', JSON.stringify(r));
+    localStorage.setItem(shopKey('held'), JSON.stringify(r));
     setHeld(r);
     setShowHeld(false);
     focus();

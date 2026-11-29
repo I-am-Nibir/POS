@@ -3,11 +3,13 @@
 databases:
   - name: dokan-pos-db
     plan: free
+    region: singapore
 services:
   - type: web
     name: pos-app
     runtime: node
     plan: free
+    region: singapore
     buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /healthz
@@ -23,4 +25,9 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: SETUP_KEY
+        sync: false
+      # /super page-er login. Password kompokkhe 12 okkhor.
+      - key: SUPER_ADMIN_USER
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
         sync: false

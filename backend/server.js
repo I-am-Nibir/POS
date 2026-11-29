@@ -1,28 +1,40 @@
 const express=require('express'),helmet=require('helmet'),rateLimit=require('express-rate-limit'),
-bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{migrate}=require('./db'),{createDb}=require('./db/client'),
+bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{prepareDatabase,createShop,shopSchema}=require('./db'),{createDb}=require('./db/client'),
 {z}=require('zod'),path=require('path'),fs=require('fs'),crypto=require('crypto');
 const SECRET=process.env.JWT_SECRET||crypto.randomBytes(32).toString('hex');
 if(!process.env.JWT_SECRET)console.warn('WARN: JWT_SECRET is not set. All sessions will be invalidated on every restart.');
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL is not set. Example: postgres://user:password@localhost:5432/dokan');process.exit(1)}
-const db=createDb({connectionString:process.env.DATABASE_URL,max:Number(process.env.DB_POOL_MAX)||10}); // schema: backend/db/migrations, interface: backend/db/client.js
+const db=createDb({connectionString:process.env.DATABASE_URL,max:Number(process.env.DB_POOL_MAX)||10,schema:null}); // schema: backend/db/migrations, interface: backend/db/client.js
 const log=async (u,a,d)=>await db.prepare('insert into audit(user_id,action,detail) values(?,?,?)').run(u,a,JSON.stringify(d||{}));
 
 const app=express();app.set('trust proxy',1);app.get('/healthz',(q,r)=>r.json({ok:1}));app.use(helmet({contentSecurityPolicy:{useDefaults:true,directives:{'upgrade-insecure-requests':process.env.HTTPS==='1'?[]:null}}}));app.use(express.json({limit:'1mb'}));
 const err=(s,m)=>Object.assign(new Error(m),{status:s});
-const auth=(...roles)=>async(req,res,next)=>{let u;try{const t=(req.headers.authorization||'').replace('Bearer ','');
- const p=jwt.verify(t,SECRET);u=await db.prepare('select id,username,role from users where id=? and active=1').get(p.id);}catch(e){if(!['JsonWebTokenError','TokenExpiredError','NotBeforeError'].includes(e.name)){console.error(e);return res.status(500).json({error:'Server error'})}}
- if(!u)return res.status(401).json({error:'Please sign in'});if(roles.length&&!roles.includes(u.role))return res.status(403).json({error:'You do not have permission to do this'});req.user=u;next();};
+// দোকানের তালিকা platform schema-তে; বাকি সব query দোকানের নিজের schema-তে
+const findShop=(where,value)=>db.inSchema('platform',()=>db.prepare(`select id,code,name from shops where ${where}=? and active=1`).get(value));
+// password বদলালে পুরোনো token বাতিল হয়
+const passVersion=hash=>crypto.createHmac('sha256',SECRET).update(hash).digest('hex').slice(0,16);
+const session=(userId,shop,user,hash)=>({token:jwt.sign({id:userId,shop:shop.id,code:shop.code,pv:passVersion(hash)},SECRET,{expiresIn:'8h'}),user:{...user,id:userId,shop:{code:shop.code,name:shop.name}}});
+// token যে দোকানের, request-এর বাকি অংশ শুধু সেই দোকানের schema-তে চলে
+const auth=(...roles)=>async(req,res,next)=>{let u,shop;try{const t=(req.headers.authorization||'').replace('Bearer ','');
+ const p=jwt.verify(t,SECRET);if(Number.isInteger(p.shop)){shop=await findShop('id',p.shop);
+  if(shop&&shop.code===p.code)u=await db.inSchema(shopSchema(shop.id),()=>db.prepare('select id,username,role,pass_hash from users where id=? and active=1').get(p.id));
+  if(u){const{pass_hash,...rest}=u;u=passVersion(pass_hash)===p.pv?rest:undefined}}}catch(e){if(!['JsonWebTokenError','TokenExpiredError','NotBeforeError'].includes(e.name)){console.error(e);return res.status(500).json({error:'Server error'})}}
+ if(!u)return res.status(401).json({error:'Please sign in'});if(roles.length&&!roles.includes(u.role))return res.status(403).json({error:'You do not have permission to do this'});req.user=u;req.shop=shop;db.inSchema(shopSchema(shop.id),()=>next());};
 // database-এর পরিচিত error: ভুল মান (22xxx) -> 400, একই জিনিস দুবার (23505) -> 409
 const known=e=>e.status?e:String(e.code).startsWith('22')?err(400,'Invalid input'):e.code==='23505'?err(409,'This record already exists'):null;
 const wrap=f=>async(req,res)=>{try{res.json(await f(req,res))}catch(e){const k=known(e);res.status(k?.status||500).json({error:k?k.message:'Server error'});if(!k)console.error(e)}};
 const parse=(sch,b)=>{const r=sch.safeParse(b);if(!r.success)throw err(400,'Invalid input');return r.data};
 
+const shopCode=z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,29}$/);
 app.post('/api/login',rateLimit({windowMs:15*60e3,max:10,standardHeaders:true}),wrap(async req=>{
- const d=parse(z.object({username:z.string().max(50),password:z.string().max(100)}),req.body);
- const u=await db.prepare('select * from users where username=? and active=1').get(d.username);
+ const d=parse(z.object({shop:z.string().trim().toLowerCase().max(30),username:z.string().max(50),password:z.string().max(100)}),req.body);
+ const shop=await db.inSchema('platform',()=>db.prepare('select id,code,name,active from shops where code=?').get(d.shop)),inShop=f=>db.inSchema(shopSchema(shop.id),f);
+ const u=shop&&await inShop(()=>db.prepare('select * from users where username=? and active=1').get(d.username));
  const ok=bcrypt.compareSync(d.password,u?u.pass_hash:'$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali');
- if(!u||!ok){await log(null,'login_fail',{u:d.username});throw err(401,'Invalid username or password')}
- await log(u.id,'login');return{token:jwt.sign({id:u.id},SECRET,{expiresIn:'8h'}),user:{id:u.id,username:u.username,role:u.role}}}));
+ if(!u||!ok){if(shop)await inShop(()=>log(null,'login_fail',{u:d.username}));throw err(401,'Invalid shop code, username or password')}
+ // ঠিক password দিলে তবেই জানানো হয় যে দোকানটা বন্ধ
+ if(!shop.active)throw err(403,'This shop is suspended. Contact the service provider');
+ await inShop(()=>log(u.id,'login'));return session(u.id,shop,{username:u.username,role:u.role},u.pass_hash)}));
 
 const receiptDefaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'Thank you for shopping with us.'};
 const getReceiptSettings=async ()=>{const row=await db.prepare("select value from app_settings where key='receipt'").get();try{return {...receiptDefaults,...(row?JSON.parse(row.value):{})}}catch{return receiptDefaults}};
@@ -33,13 +45,22 @@ const getLoyaltySettings=async ()=>{const row=await db.prepare("select value fro
 app.get('/api/loyalty-settings',auth(),wrap(async ()=>await getLoyaltySettings()));
 app.put('/api/loyalty-settings',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const d=req.body||{},n={...await getLoyaltySettings(),...d};if(typeof n.enabled!=='boolean'||!Number.isFinite(Number(n.earnAmount))||Number(n.earnAmount)<=0||Number(n.earnAmount)>1000000000||!Number.isInteger(Number(n.earnPoints))||Number(n.earnPoints)<1||!Number.isFinite(Number(n.redeemValue))||Number(n.redeemValue)<=0||Number(n.redeemValue)>1000000||!Number.isInteger(Number(n.minRedeemPoints))||Number(n.minRedeemPoints)<1||!Number.isInteger(Number(n.maxRedeemPoints))||Number(n.maxRedeemPoints)<Number(n.minRedeemPoints)||Number(n.maxRedeemPoints)>100000)throw err(400,'Invalid loyalty settings');n.earnAmount=Number(n.earnAmount);n.earnPoints=Number(n.earnPoints);n.redeemValue=Number(n.redeemValue);n.minRedeemPoints=Number(n.minRedeemPoints);n.maxRedeemPoints=Number(n.maxRedeemPoints);await db.prepare("insert into app_settings(key,value) values('loyalty',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(n));await log(req.user.id,'loyalty_settings_update',n);return n})()}));
 const same=(a,b)=>a.length===b.length&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
-app.get('/api/setup/status',wrap(async ()=>({needed:!await db.prepare('select 1 from users').get(),keyRequired:!!process.env.SETUP_KEY})));
+// নতুন দোকান: প্রথমটা সবসময় খোলা যায় (SETUP_KEY দেওয়া থাকলে key লাগে); পরেরগুলো শুধু SETUP_KEY থাকলে
+app.get('/api/setup/status',wrap(async ()=>({needed:!await db.inSchema('platform',()=>db.prepare('select 1 from shops limit 1').get()),keyRequired:!!process.env.SETUP_KEY})));
+const newShopFields={shop:shopCode,shopName:z.string().trim().min(1).max(100),username:z.string().trim().min(3).max(50),password:z.string().min(8).max(100)};
+// দোকান ও তার প্রথম admin
+async function newShop(d,{onlyFirst}){const hash=bcrypt.hashSync(d.password,12);
+ const shop=await createShop(db.pool,{code:d.shop,name:d.shopName,onlyFirst},async c=>{
+  const userId=(await c.query("insert into users(username,pass_hash,role) values($1,$2,'admin') returning id",[d.username,hash])).rows[0].id;
+  await c.query("insert into app_settings(key,value) values('receipt',$1)",[JSON.stringify({name:d.shopName})]);
+  await c.query("insert into audit(user_id,action,detail) values($1,'setup',$2)",[userId,JSON.stringify({u:d.username,shop:d.shop})]);
+  return{userId}});
+ return{...shop,hash}}
 app.post('/api/setup',rateLimit({windowMs:15*60e3,max:10,standardHeaders:true}),wrap(async req=>{
- const d=parse(z.object({username:z.string().trim().min(3).max(50),password:z.string().min(8).max(100),key:z.string().max(100).optional()}),req.body);
+ const d=parse(z.object({...newShopFields,key:z.string().max(100).optional()}),req.body);
  if(process.env.SETUP_KEY&&!same(d.key||'',process.env.SETUP_KEY))throw err(403,'Invalid setup key');
- return await db.transaction(async ()=>{if(await db.prepare('select 1 from users').get())throw err(409,'Setup has already been completed');
-  const id=(await db.prepare('insert into users(username,pass_hash,role) values(?,?,?)').run(d.username,bcrypt.hashSync(d.password,12),'admin')).lastInsertRowid;
-  await log(id,'setup',{u:d.username});return{token:jwt.sign({id},SECRET,{expiresIn:'8h'}),user:{id,username:d.username,role:'admin'}}})()}));
+ const shop=await newShop(d,{onlyFirst:!process.env.SETUP_KEY});
+ return session(shop.userId,shop,{username:d.username,role:'admin'},shop.hash)}));
 app.get('/api/products',auth(),wrap(async ()=>await db.prepare('select id,name,sku,barcode,price,stock,low_stock,vat_rate,size,color,category,brand from products where active=1 and (is_demo=0 or ?=1) order by name').all(await app.locals.demoOn()?1:0)));
 const P=z.object({name:z.string().min(1).max(120),sku:z.string().min(1).max(40),barcode:z.string().max(40).optional(),price:z.number().min(0),cost:z.number().min(0).default(0),stock:z.number().int().min(0).default(0),low_stock:z.number().int().min(0).default(5),vat_rate:z.number().min(0).max(100).default(0),size:z.string().max(20).optional(),color:z.string().max(20).optional(),category:z.string().max(40).optional(),brand:z.string().max(40).optional()});
 app.post('/api/products',auth('admin','manager'),wrap(async req=>{const d=parse(P,req.body);
@@ -129,9 +150,10 @@ require('./extra')({app,db,auth,wrap,parse,err,log,z});
 require('./extra2')({app,db,auth,wrap,parse,err,log,z});
 
 require('./demo')({app,db,auth,wrap,parse,err,log,z});
+require('./super')({app,db,wrap,parse,err,log,z,jwt,bcrypt,rateLimit,secret:SECRET,shopSchema,newShop,newShopFields});
 app.use('/api', (req,res)=>res.status(404).json({error:'API endpoint not found: '+req.method+' '+req.originalUrl}));
 const dist=path.join(__dirname,'../frontend/dist');
 if(fs.existsSync(dist)){app.use(express.static(dist));app.get('*',(q,r)=>r.sendFile(path.join(dist,'index.html')))}
-migrate(db.pool).then(()=>app.listen(process.env.PORT||3000,()=>console.log('POS server started')))
+prepareDatabase(db.pool).then(()=>app.listen(process.env.PORT||3000,()=>console.log('POS server started')))
  .catch(e=>{console.error('Startup failed:',e.message);process.exit(1)});
 module.exports=app;
