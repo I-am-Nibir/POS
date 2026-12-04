@@ -1,3 +1,12 @@
+# v12: Plan / Subscription ও manual payment
+
+- নতুন দোকান ১৪ দিনের free trial পায়। এই update-এর আগে থেকে থাকা দোকানও update-এর দিন থেকে ১৪ দিন পায়।
+- মেয়াদ শেষে দোকান read-only: দেখা, report ও export চলে; নতুন বিক্রি ও পরিবর্তন বন্ধ। ব্যতিক্রম: payment জমা, খোলা শিফট বন্ধ, আর মেয়াদ থাকতে অফলাইনে করা বিক্রির sync (৭ দিনের মধ্যে)।
+- `/super`: plan (নাম, দাম, দিন), bKash/Nagad নম্বর, payment অনুমোদন/বাতিল, হাতে মেয়াদ ঠিক করা বা আজীবন করা।
+- দোকানের admin: "সাবস্ক্রিপশন" পাতা থেকে Transaction ID জমা দেয়। অনুমোদনের আগে মেয়াদ বাড়ে না।
+- চালুর পর করণীয়: `/super`-এ plan ও bKash/Nagad নম্বর বসান। নিজের দোকান বন্ধ না চাইলে "মেয়াদ" থেকে "আজীবন" দিন।
+- Database migration নিজে থেকে চলে (`backend/db/platform/003_subscriptions.js`)। নতুন environment variable লাগে না।
+
 # Dokan POS update notes
 
 ## Included changes

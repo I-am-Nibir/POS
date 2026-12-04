@@ -1,6 +1,6 @@
 const express=require('express'),helmet=require('helmet'),rateLimit=require('express-rate-limit'),
 bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{prepareDatabase,createShop,shopSchema}=require('./db'),{createDb}=require('./db/client'),
-{z}=require('zod'),path=require('path'),fs=require('fs'),crypto=require('crypto');
+{z}=require('zod'),subscription=require('./subscription'),path=require('path'),fs=require('fs'),crypto=require('crypto');
 const SECRET=process.env.JWT_SECRET||crypto.randomBytes(32).toString('hex');
 if(!process.env.JWT_SECRET)console.warn('WARN: JWT_SECRET is not set. All sessions will be invalidated on every restart.');
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL is not set. Example: postgres://user:password@localhost:5432/dokan');process.exit(1)}
@@ -10,7 +10,7 @@ const log=async (u,a,d)=>await db.prepare('insert into audit(user_id,action,deta
 const app=express();app.set('trust proxy',1);app.get('/healthz',(q,r)=>r.json({ok:1}));app.use(helmet({contentSecurityPolicy:{useDefaults:true,directives:{'upgrade-insecure-requests':process.env.HTTPS==='1'?[]:null}}}));app.use(express.json({limit:'1mb'}));
 const err=(s,m)=>Object.assign(new Error(m),{status:s});
 // দোকানের তালিকা platform schema-তে; বাকি সব query দোকানের নিজের schema-তে
-const findShop=(where,value)=>db.inSchema('platform',()=>db.prepare(`select id,code,name from shops where ${where}=? and active=1`).get(value));
+const findShop=(where,value)=>db.inSchema('platform',()=>db.prepare(`select id,code,name,${subscription.SHOP_COLUMNS} from shops where ${where}=? and active=1`).get(value));
 // password বদলালে পুরোনো token বাতিল হয়
 const passVersion=hash=>crypto.createHmac('sha256',SECRET).update(hash).digest('hex').slice(0,16);
 const session=(userId,shop,user,hash)=>({token:jwt.sign({id:userId,shop:shop.id,code:shop.code,pv:passVersion(hash)},SECRET,{expiresIn:'8h'}),user:{...user,id:userId,shop:{code:shop.code,name:shop.name}}});
@@ -19,7 +19,7 @@ const auth=(...roles)=>async(req,res,next)=>{let u,shop;try{const t=(req.headers
  const p=jwt.verify(t,SECRET);if(Number.isInteger(p.shop)){shop=await findShop('id',p.shop);
   if(shop&&shop.code===p.code)u=await db.inSchema(shopSchema(shop.id),()=>db.prepare('select id,username,role,pass_hash from users where id=? and active=1').get(p.id));
   if(u){const{pass_hash,...rest}=u;u=passVersion(pass_hash)===p.pv?rest:undefined}}}catch(e){if(!['JsonWebTokenError','TokenExpiredError','NotBeforeError'].includes(e.name)){console.error(e);return res.status(500).json({error:'Server error'})}}
- if(!u)return res.status(401).json({error:'Please sign in'});if(roles.length&&!roles.includes(u.role))return res.status(403).json({error:'You do not have permission to do this'});req.user=u;req.shop=shop;db.inSchema(shopSchema(shop.id),()=>next());};
+ if(!u)return res.status(401).json({error:'Please sign in'});if(roles.length&&!roles.includes(u.role))return res.status(403).json({error:'You do not have permission to do this'});if(subscription.blockedByExpiry(shop,req))return res.status(402).json({error:'Subscription has expired. The shop is read-only until it is renewed'});req.user=u;req.shop=shop;db.inSchema(shopSchema(shop.id),()=>next());};
 // database-এর পরিচিত error: ভুল মান (22xxx) -> 400, একই জিনিস দুবার (23505) -> 409
 const known=e=>e.status?e:String(e.code).startsWith('22')?err(400,'Invalid input'):e.code==='23505'?err(409,'This record already exists'):null;
 const wrap=f=>async(req,res)=>{try{res.json(await f(req,res))}catch(e){const k=known(e);res.status(k?.status||500).json({error:k?k.message:'Server error'});if(!k)console.error(e)}};
@@ -150,6 +150,7 @@ require('./extra')({app,db,auth,wrap,parse,err,log,z});
 require('./extra2')({app,db,auth,wrap,parse,err,log,z});
 
 require('./demo')({app,db,auth,wrap,parse,err,log,z});
+subscription.routes({app,db,auth,wrap,parse,err,log,z});
 require('./super')({app,db,wrap,parse,err,log,z,jwt,bcrypt,rateLimit,secret:SECRET,shopSchema,newShop,newShopFields});
 app.use('/api', (req,res)=>res.status(404).json({error:'API endpoint not found: '+req.method+' '+req.originalUrl}));
 const dist=path.join(__dirname,'../frontend/dist');

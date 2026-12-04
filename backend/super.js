@@ -3,6 +3,7 @@
 // password বদলাতে variable বদলে redeploy করুন; আগের সব Super Admin session সাথে সাথে বাতিল হয়।
 // দোকানের ভেতরের বিক্রি, কাস্টমার বা টাকার হিসাব এখান থেকে দেখা যায় না; শুধু সংখ্যা আর user তালিকা।
 const crypto = require('crypto');
+const subscription = require('./subscription');
 
 module.exports = ({ app, db, wrap, parse, err, log, z, jwt, bcrypt, rateLimit, secret, shopSchema, newShop, newShopFields }) => {
   const username = process.env.SUPER_ADMIN_USER || 'superadmin';
@@ -41,7 +42,7 @@ module.exports = ({ app, db, wrap, parse, err, log, z, jwt, bcrypt, rateLimit, s
   }));
 
   app.get('/api/super/shops', superAuth, wrap(async () => {
-    const shops = await platform(() => db.prepare('select id,code,name,active,created_at from shops order by id').all());
+    const shops = await platform(() => db.prepare(`select id,code,name,active,created_at,${subscription.SHOP_COLUMNS} from shops order by id`).all());
     const out = [];
     for (const shop of shops) {
       const stats = await db.inSchema(shopSchema(shop.id), () => db.prepare(`select
@@ -86,6 +87,7 @@ module.exports = ({ app, db, wrap, parse, err, log, z, jwt, bcrypt, rateLimit, s
     await record('password_reset', shop.id, { u: user.username });
     return { ok: true };
   }));
+  subscription.superRoutes({ app, db, wrap, parse, err, z, superAuth, record, shopById });
   app.get('/api/super/audit', superAuth, wrap(async () => platform(() => db.prepare(
     'select a.id,a.action,a.detail,a.at,s.code shop from audit a left join shops s on s.id=a.shop_id order by a.id desc limit 100').all())));
 };

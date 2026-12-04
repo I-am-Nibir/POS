@@ -1,6 +1,7 @@
 // /super: সব দোকানের পরিচালনা। দোকানের login থেকে পুরোপুরি আলাদা token ব্যবহার করে।
 import { useEffect, useState } from 'react';
-import { __, srv, lang, setLang } from './i18n.js';
+import { __, srv, lang, setLang, day } from './i18n.js';
+import { Payments, Plans, Expiry } from './SuperBilling.jsx';
 
 const token = () => sessionStorage.getItem('st');
 async function api(path, { method = 'GET', body } = {}) {
@@ -53,9 +54,9 @@ function ShopUsers({ shop, say }) {
 
 const EMPTY = { shop: '', shopName: '', username: '', password: '' };
 function Panel() {
-  const [shops, setShops] = useState([]), [audit, setAudit] = useState([]), [open, setOpen] = useState(null), [f, setF] = useState(EMPTY), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
+  const [shops, setShops] = useState([]), [audit, setAudit] = useState([]), [open, setOpen] = useState(null), [f, setF] = useState(EMPTY), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [payments, setPayments] = useState([]), [expiry, setExpiry] = useState(null);
   const say = (text, bad) => setMsg({ text, bad });
-  const load = () => Promise.all([api('/shops'), api('/audit')]).then(([s, a]) => { setShops(s); setAudit(a); }).catch(e => say(e.message, true));
+  const load = () => Promise.all([api('/shops'), api('/audit'), api('/payments')]).then(([s, a, p]) => { setShops(s); setAudit(a); setPayments(p); }).catch(e => say(e.message, true));
   useEffect(() => { load(); }, []);
   const toggle = async s => {
     if (s.active && !confirm(__('{0} দোকানটি বন্ধ করবেন? ওই দোকানের কেউ ঢুকতে বা বিক্রি করতে পারবে না।', [s.name]))) return;
@@ -71,12 +72,15 @@ function Panel() {
   return <div className="main super"><div className="page">
     <div className="superhead"><h2 className="ptitle">Super Admin</h2><Lang /><button onClick={load}>{__('রিফ্রেশ')}</button><button onClick={() => { sessionStorage.removeItem('st'); location.reload(); }}>{__('লগআউট')}</button></div>
     {msg && <p role="status" style={{ color: msg.bad ? '#dc2626' : '#0d9488', fontWeight: 600 }}>{msg.text}</p>}
+    <Payments api={api} say={say} when={when} payments={payments} reload={load} />
     <h3>{__('সব দোকান')} ({shops.length})</h3>
-    <div className="scroll"><table><thead><tr>{['দোকানের code', 'দোকানের নাম', 'অবস্থা', 'ইউজার সংখ্যা', 'পণ্য সংখ্যা', 'বিক্রি সংখ্যা', 'শেষ বিক্রি', 'তৈরি'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
-      {shops.map(s => <tr key={s.id}><td><b>{s.code}</b></td><td>{s.name}</td><td style={{ color: s.active ? '#0d9488' : '#dc2626' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td><td>{s.users}</td><td>{s.products}</td><td>{s.sales}</td><td>{when(s.last_sale)}</td><td>{when(s.created_at)}</td>
-        <td className="acts"><button onClick={() => setOpen(open === s.id ? null : s.id)}>{__('user দেখুন')}</button> <button onClick={() => toggle(s)}>{s.active ? __('বন্ধ করুন') : __('চালু করুন')}</button></td></tr>)}
+    <div className="scroll"><table><thead><tr>{['দোকানের code', 'দোকানের নাম', 'অবস্থা', 'মেয়াদ', 'ইউজার সংখ্যা', 'পণ্য সংখ্যা', 'বিক্রি সংখ্যা', 'শেষ বিক্রি', 'তৈরি'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
+      {shops.map(s => <tr key={s.id}><td><b>{s.code}</b></td><td>{s.name}</td><td style={{ color: s.active ? '#0d9488' : '#dc2626' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td><td style={{ color: s.expired ? '#dc2626' : undefined }}>{s.expires_at ? day(s.expires_at) : __('আজীবন')}{s.expired ? ' · ' + __('শেষ') : s.trial && s.expires_at ? ' · trial' : ''}</td><td>{s.users}</td><td>{s.products}</td><td>{s.sales}</td><td>{when(s.last_sale)}</td><td>{when(s.created_at)}</td>
+        <td className="acts"><button onClick={() => setOpen(open === s.id ? null : s.id)}>{__('user দেখুন')}</button> <button onClick={() => setExpiry(expiry === s.id ? null : s.id)}>{__('মেয়াদ')}</button> <button onClick={() => toggle(s)}>{s.active ? __('বন্ধ করুন') : __('চালু করুন')}</button></td></tr>)}
     </tbody></table></div>
     {shops.find(s => s.id === open) && <ShopUsers key={open} shop={shops.find(s => s.id === open)} say={say} />}
+    {shops.find(s => s.id === expiry) && <Expiry key={expiry} api={api} say={say} shop={shops.find(s => s.id === expiry)} reload={load} />}
+    <Plans api={api} say={say} />
     <h3>{__('নতুন দোকান যোগ করুন')}</h3>
     <form className="superform" onSubmit={create}>{field('shopName', __('দোকানের নাম'))}{field('shop', __('দোকানের code'))}{field('username', __('ইউজারনেম'))}{field('password', __('পাসওয়ার্ড'), 'password')}<button disabled={busy}>{__('দোকান তৈরি করুন')}</button></form>
     <h3>{__('সাম্প্রতিক কাজ')}</h3>

@@ -10,6 +10,8 @@ import Dash from './Dash.jsx';
 import ReceiptSettings from './ReceiptSettings.jsx';
 import LoyaltySettings from './LoyaltySettings.jsx';
 import Exchange from './Exchange.jsx';
+import Subscription, { subText } from './Subscription.jsx';
+import { saveSub } from './offline.js';
 import { ProductsPro, Promos, Labels, Reports, Users, CameraScan } from './Extra2.jsx';
 const S = {
     font: 'system-ui,sans-serif'
@@ -54,7 +56,8 @@ export async function api(p, o = {}) {
       sessionStorage.clear();
       location.reload();
     }
-    throw new Error(srv(j.error || ('HTTP ' + r.status)));
+    if (r.status === 402) dispatchEvent(new Event('sub-expired'));
+    throw Object.assign(new Error(srv(j.error || ('HTTP ' + r.status))), { status: r.status });
   }
   return j;
 }
@@ -66,6 +69,16 @@ export default function App() {
   });
   const [dark, setDark] = useState(() => localStorage.getItem('dashTheme') === 'dark');
   const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab) }));
+  const [sub, setSub] = useState(null);
+  const gotSub = s => { saveSub(s); setSub(s); };
+  useEffect(() => {
+    if (!user) { setSub(null); return; }
+    const check = () => api('/subscription').then(gotSub).catch(() => {});
+    check();
+    const timer = setInterval(check, 5 * 60e3);
+    addEventListener('sub-expired', check);
+    return () => { clearInterval(timer); removeEventListener('sub-expired', check); };
+  }, [user, tab]);
   if (!user) return <Auth onLogin={u => {
     setUser(u);
     setTab(u.role !== 'cashier' ? 'dash' : 'pos');
@@ -82,11 +95,14 @@ export default function App() {
     { id:'labels', label:__("লেবেল"), icon:Printer, show:mgr },
     { id:'rep2', label:__("রিপোর্ট"), icon:BarChart3, show:mgr },
     { id:'users', label:__("ইউজার"), icon:ShieldCheck, show:user.role==='admin' },
-    { id:'receipt', label:'Receipt Settings', icon:Printer, show:user.role==='admin' }
+    { id:'receipt', label:'Receipt Settings', icon:Printer, show:user.role==='admin' },
+    { id:'sub', label:__("সাবস্ক্রিপশন"), icon:CreditCard, show:user.role==='admin' }
   ];
   const allNav = NAV.flatMap(n => [n,...(n.children||[])]);
   const label = (allNav.find(n => n.id === tab) || {}).label;
   const renderNavItem = (item, nested=false) => <button key={item.id} className={(tab===item.id?'on ':'')+(nested?'nav-subitem':'')} title={item.label} onClick={()=>setTab(item.id)}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span></button>;
+  // মেয়াদ শেষ বা ৩ দিনের কম থাকলে সবাই দেখে; trial চলাকালে admin সবসময় দেখে
+  const warn = sub && sub.expiresAt && tab !== 'sub' && (sub.expired || sub.daysLeft <= 3 || (sub.trial && user.role === 'admin'));
   return <div className={'shell' + (tab === 'pos' ? ' posmode' : '')}>
   <aside className="aside"><div className="brand">{tab === 'pos' ? 'D' : 'Dokan POS'}</div>
    {NAV.filter(n=>n.show).map(item=>item.children ? <div className="nav-group" key={item.id}><button className={'nav-parent '+(item.children.some(c=>c.id===tab)?'on':'')} title={item.label} onClick={()=>setExpanded(x=>({...x,[item.id]:!x[item.id]}))}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span><ChevronDown className={'nav-chevron '+(expanded[item.id]?'open':'')} size={15}/></button>{expanded[item.id]&&<div className="nav-children">{item.children.filter(c=>c.show).map(c=>renderNavItem(c,true))}</div>}</div> : renderNavItem(item))}
@@ -101,8 +117,8 @@ export default function App() {
         sessionStorage.clear();
         setUser(null);
       }}><LogOut size={18} /><span>{__("লগআউট")}</span></button></aside>
-  <main className={'main' + (dark ? ' dark' : '')}>{tab === 'pos' ? <SellPOS /> : <><h2 className="ptitle">{label}</h2><div className="page">
-   {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}</div></>}</main></div>;
+  <main className={'main' + (dark ? ' dark' : '')}>{warn && <div role="status" className={'subbar' + (sub.expired ? ' bad' : '')}><span>{subText(sub)}</span>{user.role === 'admin' && <button type="button" onClick={() => setTab('sub')}>{__("বিস্তারিত")}</button>}</div>}{tab === 'pos' ? <SellPOS /> : <><h2 className="ptitle">{label}</h2><div className="page">
+   {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</main></div>;
 }
 const lastShop = () => { try { return localStorage.getItem('lastShop') || ''; } catch { return ''; } };
 function LangSwitch({

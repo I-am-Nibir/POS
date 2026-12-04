@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder } from 'lucide-react';
 import { api, receipt } from './App.jsx';
 import { CameraScan } from './Extra2.jsx';
-import { isNet, qget, qadd, syncQueue, cacheGet, cacheSet } from './offline.js';
+import { isNet, qget, qadd, syncQueue, cacheGet, cacheSet, subExpired } from './offline.js';
 import { shopKey } from './store.js';
 const r2 = n => Math.round(n * 100) / 100,
   tk = n => __("৳") + Number(n || 0).toLocaleString('en-IN');
@@ -80,7 +80,8 @@ export default function Sell() {
     if (!qget().length) return;
     const r = await syncQueue();
     setPend(qget().length);
-    if (r.failed.length) setMsg({
+    if (r.blocked) setMsg({ t: __("মেয়াদ শেষ: অফলাইনের বিক্রি নবায়নের পর sync হবে"), err: 1 });
+    else if (r.failed.length) setMsg({
       t: __("সিঙ্ক ব্যর্থ (ম্যানেজারকে জানান): ") + r.failed.map(f => f.err).join(' | '),
       err: 1
     });else if (r.done) setMsg({
@@ -340,7 +341,8 @@ export default function Sell() {
       await finish(r, false);
       load();
     } catch (e) {
-      if (isNet(e)) {
+      if (isNet(e) && subExpired()) setMsg({ t: __("মেয়াদ শেষ হয়ে গেছে, তাই অফলাইনেও বিক্রি করা যাবে না"), err: 1 });
+      else if (isNet(e)) {
         if (body.coupon || body.gift || body.storeCreditCode || body.voucherCode) setMsg({
           t: __("অফলাইনে কুপন/গিফট কার্ড চলবে না — সরিয়ে আবার চেষ্টা করুন"),
           err: 1
