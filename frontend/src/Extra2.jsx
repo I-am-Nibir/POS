@@ -1,5 +1,5 @@
 import {__} from './i18n.js';
-import { rl, tv } from './i18n.js';
+import { rl, tv, when } from './i18n.js';
 const ROLES = ['cashier', 'manager', 'admin'];
 import { useState, useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
@@ -70,7 +70,7 @@ export function CameraScan({
       maxWidth: 300
     }} muted playsInline />}</>;
 }
-const F = [['name', __("নাম")], ['sku', 'SKU'], ['barcode', __("বার্কোড")], ['price', __("বিক্রয় মূল্য")], ['cost', __("কস্ট")], ['stock', __("স্টক")], ['low_stock', __("লো-স্টক লেভেল")], ['vat_rate', __("ভ্যাট %")], ['size', __("সাইজ")], ['color', __("কালার")], ['category', __("ক্যাটাগরি")], ['brand', __("ব্র্যান্ড")]];
+const F = [['name', __("নাম")], ['sku', 'SKU'], ['barcode', __("বার্কোড")], ['price', __("বিক্রয় মূল্য")], ['cost', __("কস্ট")], ['stock', __("স্টক")], ['low_stock', __("লো-স্টক লেভেল")], ['size', __("সাইজ")], ['color', __("কালার")], ['category', __("ক্যাটাগরি")], ['brand', __("ব্র্যান্ড")]];
 export function ProductsPro() {
   const [l, setL] = useState([]);
   const [q, setQ] = useState('');
@@ -91,7 +91,6 @@ export function ProductsPro() {
         cost: num(f.cost),
         stock: num(f.stock),
         low_stock: num(f.low_stock),
-        vat_rate: num(f.vat_rate),
         size: str(f.size) ?? (id ? null : undefined),
         color: str(f.color) ?? (id ? null : undefined),
         category: str(f.category) ?? (id ? null : undefined),
@@ -129,13 +128,14 @@ export function ProductsPro() {
       marginBottom: 8,
       width: '100%'
     }} />
-  <table width="100%"><thead><tr><th>{__("নাম")}</th><th>{__("SKU/বার্কোড")}</th><th>{__("সাইজ/কালার")}</th><th>{__("দাম")}</th><th>{__("কস্ট")}</th><th>{__("স্টক")}</th><th></th></tr></thead><tbody>
+  <div className="scroll"><table width="100%"><thead><tr><th>{__("নাম")}</th><th>{__("SKU/বার্কোড")}</th><th>{__("সাইজ/কালার")}</th><th>{__("দাম")}</th><th>{__("কস্ট")}</th><th>{__("স্টক")}</th><th></th></tr></thead><tbody>
   {l.filter(p => (p.name + p.sku + (p.barcode || '')).toLowerCase().includes(q.toLowerCase())).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}<br /><small>{p.barcode}</small></td><td>{p.size} {p.color}</td><td>{p.price}</td><td>{p.cost}</td><td style={{
             color: p.stock <= p.low_stock ? 'red' : ''
           }}>{p.stock}</td>
    <td><button onClick={() => {
               setId(p.id);
               setF(p);
+              document.querySelector('.main')?.scrollTo(0, 0);
               window.scrollTo(0, 0);
             }}>{__("এডিট")}</button> <button onClick={async () => {
               if (confirm(__("মুছবেন?"))) {
@@ -144,7 +144,7 @@ export function ProductsPro() {
                 });
                 load();
               }
-            }}>✕</button></td></tr>)}</tbody></table></div>;
+            }}>✕</button></td></tr>)}</tbody></table></div></div>;
 }
 export function Promos() {
   const [c, setC] = useState([]);
@@ -277,7 +277,8 @@ export function Labels() {
       }}>{l.map(p => <div key={p.id} style={{
           display: 'flex',
           gap: 8,
-          padding: 2
+          padding: 2,
+          alignItems: 'center'
         }}><input type="number" min="0" style={{
             width: 60
           }} value={sel[p.id] || ''} onChange={x => setSel({
@@ -288,7 +289,7 @@ export function Labels() {
       display: 'flex',
       flexWrap: 'wrap',
       gap: 4
-    }}>{out.map((p, i) => <div key={i} style={{
+    }}>{out.map((p, i) => <div key={i} className="paper" style={{
         width: '50mm',
         height: '30mm',
         border: '1px dashed #bbb',
@@ -296,7 +297,8 @@ export function Labels() {
         textAlign: 'center',
         fontSize: 10,
         pageBreakInside: 'avoid',
-        background: '#fff'
+        background: '#fff',
+        color: '#111'
       }}>
    <b>{p.name}</b> {p.size} {p.color}<br /><Bar code={p.barcode || p.sku} /><br /><b>{__("৳")}{p.price}</b></div>)}</div></div>;
 }
@@ -312,6 +314,7 @@ async function dl(t, from, to) {
   a.download = t + '.xlsx';
   a.click();
 }
+const COL = { method: 'মাধ্যম', n: 'বিল', total: 'মোট', rounding: 'রাউন্ডিং', category: 'ক্যাটাগরি', qty: 'পরিমাণ', revenue: 'বিক্রি', name: 'পণ্য' };
 export function Reports() {
   const [from, setFrom] = useState(dh(-29));
   const [to, setTo] = useState(dh(0));
@@ -322,21 +325,21 @@ export function Reports() {
   useEffect(() => { api('/receipt-settings').then(setReceiptCfg).catch(()=>{}); }, []);
   const reprintSale = async (id) => {
     const printWindow = window.open('', '_blank', 'width=380,height=700');
-    if (!printWindow) { alert('Please allow pop-ups to print receipts.'); return; }
+    if (!printWindow) { alert(__('রসিদ খুলতে পপ-আপ অনুমতি দিন')); return; }
     setPrintingId(id);
     try {
       const data = await api(`/sales/${id}/receipt`);
       const s = data.sale;
-      receipt({invoice:s.invoice,created_at:s.created_at,status:s.status,customer:s.customer,cashier:s.cashier,method:s.method,paid:s.paid,pointsRedeemed:s.points_redeemed||0,pointsEarned:s.points_earned||0,pointsBalance:s.points_balance,change:Math.max(0,Number(s.paid||0)-Number(s.total||0)),due:Math.max(0,Number(s.total||0)-Number(s.paid||0))}, data.lines, s.total, s.vat, s.discount, receiptCfg, printWindow);
-    } catch (e) { printWindow.close(); alert(e.message || 'Could not load receipt'); }
+      receipt({invoice:s.invoice,rounding:s.rounding,created_at:s.created_at,status:s.status,customer:s.customer,cashier:s.cashier,method:s.method,paid:s.paid,pointsRedeemed:s.points_redeemed||0,pointsEarned:s.points_earned||0,pointsBalance:s.points_balance,change:Math.max(0,Number(s.paid||0)-Number(s.total||0)),due:Math.max(0,Number(s.total||0)-Number(s.paid||0))}, data.lines, s.total, s.vat, s.discount, receiptCfg, printWindow);
+    } catch (e) { printWindow.close(); alert(e.message); }
     finally { setPrintingId(null); }
   };
-  const T = ({h,rows,cols}) => <div style={box}><b>{h}</b><table width="100%"><tbody>{rows.map((x,i)=><tr key={i}>{cols.map(c=><td key={c}>{typeof x[c]==='number'&&c!=='qty'&&c!=='n'?tk(x[c]):tv(x[c])}</td>)}</tr>)}</tbody></table></div>;
+  const T = ({h,rows,cols}) => <div style={box}><b>{h}</b><div className="scroll"><table width="100%"><thead><tr>{cols.map(c=><th key={c}>{__(COL[c])}</th>)}</tr></thead><tbody>{rows.map((x,i)=><tr key={i}>{cols.map(c=><td key={c}>{typeof x[c]==='number'&&c!=='qty'&&c!=='n'?tk(x[c]):tv(x[c])}</td>)}</tr>)}</tbody></table></div></div>;
   return <div><div className="noprint" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12,alignItems:'center'}}><input type="date" value={from} onChange={x=>setFrom(x.target.value)}/>{__(' থেকে ')}<input type="date" value={to} onChange={x=>setTo(x.target.value)}/>
   <button style={b} onClick={()=>dl('sales',from,to)}>{__('Excel: বিক্রি')}</button><button style={b} onClick={()=>dl('expenses',from,to)}>{__('Excel: খরচ')}</button><button style={b} onClick={()=>dl('products',from,to)}>{__('Excel: পণ্য/স্টক')}</button><button style={b} onClick={()=>window.print()}>{__('PDF / প্রিন্ট')}</button></div>
   <h3 style={{margin:'0 0 8px'}}>{__('রিপোর্ট: ')}{from} → {to}</h3>
-  {r&&<><T h={__('পেমেন্ট পদ্ধতি')} rows={r.byMethod} cols={['method','n','total']}/><T h={__('ক্যাটাগরি অনুযায়ী')} rows={r.byCategory} cols={['category','qty','revenue']}/><T h={__('সেরা ২০ পণ্য')} rows={r.top.map(x=>({...x,name:`${x.name} ${x.size||''} ${x.color||''}`}))} cols={['name','qty','revenue']}/>
-  <div style={box}><b>{__('বিক্রির তালিকা (সর্বোচ্চ ৫০০)')}</b><div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th>Invoice</th><th>Date</th><th>Cashier</th><th>Payment</th><th>Status</th><th>Total</th><th className="noprint">Receipt</th></tr></thead><tbody>{r.sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{s.created_at}</td><td>{s.cashier||'—'}</td><td>{s.method}</td><td>{s.status}</td><td>{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'Loading…':'🖨 Print'}</button></td></tr>)}</tbody></table></div></div></>}</div>;
+  {r&&<><T h={__('পেমেন্ট পদ্ধতি')} rows={r.byMethod} cols={['method','n','total','rounding']}/><T h={__('ক্যাটাগরি অনুযায়ী')} rows={r.byCategory} cols={['category','qty','revenue']}/><T h={__('সেরা ২০ পণ্য')} rows={r.top.map(x=>({...x,name:`${x.name} ${x.size||''} ${x.color||''}`}))} cols={['name','qty','revenue']}/>
+  <div style={box}><b>{__('বিক্রির তালিকা (সর্বোচ্চ ৫০০)')}</b><div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা','মোট'].map(h=><th key={h}>{__(h)}</th>)}<th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>{r.sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td>{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}</tbody></table></div></div></>}</div>;
 }
 export function Users() {
   const [l, setL] = useState([]);
@@ -393,7 +396,7 @@ export function Users() {
         }}>{__("তৈরি")}</button><span style={{
           color: 'red'
         }}>{e}</span></div></div>
-  <table width="100%"><tbody>{l.map(u => <tr key={u.id} style={{
+  <div className="scroll"><table width="100%"><thead><tr><th>{__('ইউজারনেম')}</th><th>{__('ভূমিকা')}</th><th /></tr></thead><tbody>{l.map(u => <tr key={u.id} style={{
           opacity: u.active ? 1 : .5
         }}><td>{u.username}{u.id === me && __(" (আপনি)")}</td>
    <td><select value={u.role} disabled={u.id === me} onChange={x => up(u.id, {
@@ -417,5 +420,5 @@ export function Users() {
                   alert(x.message);
                 }
               }
-            }}>{__("ইউজার মুছুন")}</button></td></tr>)}</tbody></table></div>;
+            }}>{__("ইউজার মুছুন")}</button></td></tr>)}</tbody></table></div></div>;
 }

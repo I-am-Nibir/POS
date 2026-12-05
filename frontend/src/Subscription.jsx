@@ -9,7 +9,7 @@ const STATUS = { pending: 'অনুমোদনের অপেক্ষায�
 export function subText(s) {
   if (s.expiresAt === null) return __('আপনার দোকানের কোনো মেয়াদ নেই (আজীবন)।');
   if (s.expired) return __('মেয়াদ শেষ ({0})। দোকান এখন শুধু দেখা যাবে; নতুন বিক্রি ও পরিবর্তন বন্ধ।', [day(s.expiresAt)]);
-  return __(s.trial ? 'Free trial চলছে: {0} দিন বাকি ({1} পর্যন্ত)' : 'Subscription চালু: {0} দিন বাকি ({1} পর্যন্ত)', [s.daysLeft, day(s.expiresAt)]);
+  return __(s.trial ? 'ফ্রি ট্রায়াল চলছে: {0} দিন বাকি ({1} পর্যন্ত)' : 'সাবস্ক্রিপশন চালু: {0} দিন বাকি ({1} পর্যন্ত)', [s.daysLeft, day(s.expiresAt)]);
 }
 
 export default function Subscription({ onChange }) {

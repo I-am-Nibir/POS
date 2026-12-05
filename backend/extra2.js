@@ -46,11 +46,11 @@ module.exports=({app,db,auth,wrap,parse,err,log,z})=>{
  })()}));
  app.get('/api/reports/detail',M,wrap(async req=>{return db.snapshot(async()=>{const p={...rng(req.query),d:await app.locals.demoOn()?1:0};
   const J='from sale_items si join sales s on s.id=si.sale_id join products pr on pr.id=si.product_id';
-  return{byMethod:await db.prepare(`select s.method,count(*) n,sum(s.total) total from sales s where ${W} group by s.method order by s.method`).all(p),
+  return{byMethod:await db.prepare(`select s.method,count(*) n,sum(s.total) total,sum(s.rounding) rounding from sales s where ${W} group by s.method order by s.method`).all(p),
    top:await db.prepare(`select min(si.name) as name,pr.size,pr.color,sum(si.qty) qty,sum(si.qty*si.price) revenue ${J} where ${W} group by si.product_id,pr.size,pr.color order by qty desc,si.product_id limit 20`).all(p),
    byCategory:await db.prepare(`select coalesce(pr.category,'Uncategorized') category,sum(si.qty) qty,sum(si.qty*si.price) revenue ${J} where ${W} group by 1 order by revenue desc,1`).all(p),
    sales:await db.prepare('select s.id,s.invoice,s.total,s.method,s.status,u.username cashier,s.created_at from sales s left join users u on u.id=s.user_id where (s.created_at+@z::interval)::date between @f and @t and (s.is_demo=0 or @d=1) order by s.id desc limit 500').all(p)}})()}));
- const EX={sales:["select invoice,(created_at+@z::interval)::date date,subtotal,discount,vat,total,method,status from sales where (created_at+@z::interval)::date between @f and @t and (is_demo=0 or @d=1) order by id",1],
+ const EX={sales:["select invoice,(created_at+@z::interval)::date date,subtotal,discount,vat,rounding,total,method,status from sales where (created_at+@z::interval)::date between @f and @t and (is_demo=0 or @d=1) order by id",1],
   expenses:["select coalesce(exp_date,created_at::date) date,category,title,amount from expenses where coalesce(exp_date,created_at::date) between @f and @t and (is_demo=0 or @d=1) order by 1",2],
   products:["select name,sku,barcode,size,color,category,brand,price,cost,stock from products where active=1 and (is_demo=0 or @d=1) order by name",0]};
  app.get('/api/export/:type',M,async(req,res)=>{try{const e=EX[req.params.type];if(!e)return res.status(404).json({error:'Not found'});

@@ -1,6 +1,6 @@
 const express=require('express'),helmet=require('helmet'),rateLimit=require('express-rate-limit'),
 bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{prepareDatabase,createShop,shopSchema}=require('./db'),{createDb}=require('./db/client'),
-{z}=require('zod'),subscription=require('./subscription'),path=require('path'),fs=require('fs'),crypto=require('crypto');
+{z}=require('zod'),subscription=require('./subscription'),rounding=require('./rounding'),vat_=require('./vat'),path=require('path'),fs=require('fs'),crypto=require('crypto');
 const SECRET=process.env.JWT_SECRET||crypto.randomBytes(32).toString('hex');
 if(!process.env.JWT_SECRET)console.warn('WARN: JWT_SECRET is not set. All sessions will be invalidated on every restart.');
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL is not set. Example: postgres://user:password@localhost:5432/dokan');process.exit(1)}
@@ -36,14 +36,16 @@ app.post('/api/login',rateLimit({windowMs:15*60e3,max:10,standardHeaders:true}),
  if(!shop.active)throw err(403,'This shop is suspended. Contact the service provider');
  await inShop(()=>log(u.id,'login'));return session(u.id,shop,{username:u.username,role:u.role},u.pass_hash)}));
 
-const receiptDefaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'Thank you for shopping with us.'};
+const receiptDefaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'',logoSize:'large',nameSize:'small'};
 const getReceiptSettings=async ()=>{const row=await db.prepare("select value from app_settings where key='receipt'").get();try{return {...receiptDefaults,...(row?JSON.parse(row.value):{})}}catch{return receiptDefaults}};
 app.get('/api/receipt-settings',auth(),wrap(async ()=>await getReceiptSettings()));
-app.put('/api/receipt-settings',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const d={};for(const k of Object.keys(receiptDefaults)){if(req.body[k]!==undefined)d[k]=req.body[k]}if(!['58','80'].includes(String(d.paper??'80')))throw err(400,'Invalid receipt width');if(!['auto','manual'].includes(d.printMode??'manual'))throw err(400,'Invalid print mode');if(d.exchangeDays!==undefined&&(!Number.isInteger(Number(d.exchangeDays))||Number(d.exchangeDays)<0||Number(d.exchangeDays)>365))throw err(400,'Exchange period must be between 0 and 365 days');for(const k of ['exchangePolicyText','exchangeNoRefundText','exchangeClosingText'])if(d[k]!==undefined&&String(d[k]).length>2000)throw err(400,'Exchange policy text is too long');if(typeof d.logo==='string'&&d.logo.length>500000)throw err(400,'Logo is too large');const next={...await getReceiptSettings(),...d};await db.prepare("insert into app_settings(key,value) values('receipt',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(next));if(d.exchangeDays!==undefined){const er=await db.prepare("select value from app_settings where key='exchange'").get();let es={};try{es=er?JSON.parse(er.value):{}}catch{};es.days=Number(d.exchangeDays);await db.prepare("insert into app_settings(key,value) values('exchange',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(es))}await log(req.user.id,'receipt_settings_update');return next})()}));
+app.put('/api/receipt-settings',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const d={};for(const k of Object.keys(receiptDefaults)){if(req.body[k]!==undefined)d[k]=req.body[k]}if(!['58','80'].includes(String(d.paper??'80')))throw err(400,'Invalid receipt width');if(!['auto','manual'].includes(d.printMode??'manual'))throw err(400,'Invalid print mode');for(const k of ['logoSize','nameSize'])if(d[k]!==undefined&&!['small','medium','large'].includes(d[k]))throw err(400,'Invalid logo or name size');if(d.exchangeDays!==undefined&&(!Number.isInteger(Number(d.exchangeDays))||Number(d.exchangeDays)<0||Number(d.exchangeDays)>365))throw err(400,'Exchange period must be between 0 and 365 days');for(const k of ['exchangePolicyText','exchangeNoRefundText','exchangeClosingText'])if(d[k]!==undefined&&String(d[k]).length>2000)throw err(400,'Exchange policy text is too long');if(typeof d.logo==='string'&&d.logo.length>500000)throw err(400,'Logo is too large');const next={...await getReceiptSettings(),...d};await db.prepare("insert into app_settings(key,value) values('receipt',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(next));if(d.exchangeDays!==undefined){const er=await db.prepare("select value from app_settings where key='exchange'").get();let es={};try{es=er?JSON.parse(er.value):{}}catch{};es.days=Number(d.exchangeDays);await db.prepare("insert into app_settings(key,value) values('exchange',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(es))}await log(req.user.id,'receipt_settings_update');return next})()}));
 const loyaltyDefaults={enabled:true,earnAmount:100,earnPoints:1,redeemValue:1,minRedeemPoints:10,maxRedeemPoints:500};
 const getLoyaltySettings=async ()=>{const row=await db.prepare("select value from app_settings where key='loyalty'").get();try{return {...loyaltyDefaults,...(row?JSON.parse(row.value):{})}}catch{return loyaltyDefaults}};
 app.get('/api/loyalty-settings',auth(),wrap(async ()=>await getLoyaltySettings()));
 app.put('/api/loyalty-settings',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const d=req.body||{},n={...await getLoyaltySettings(),...d};if(typeof n.enabled!=='boolean'||!Number.isFinite(Number(n.earnAmount))||Number(n.earnAmount)<=0||Number(n.earnAmount)>1000000000||!Number.isInteger(Number(n.earnPoints))||Number(n.earnPoints)<1||!Number.isFinite(Number(n.redeemValue))||Number(n.redeemValue)<=0||Number(n.redeemValue)>1000000||!Number.isInteger(Number(n.minRedeemPoints))||Number(n.minRedeemPoints)<1||!Number.isInteger(Number(n.maxRedeemPoints))||Number(n.maxRedeemPoints)<Number(n.minRedeemPoints)||Number(n.maxRedeemPoints)>100000)throw err(400,'Invalid loyalty settings');n.earnAmount=Number(n.earnAmount);n.earnPoints=Number(n.earnPoints);n.redeemValue=Number(n.redeemValue);n.minRedeemPoints=Number(n.minRedeemPoints);n.maxRedeemPoints=Number(n.maxRedeemPoints);await db.prepare("insert into app_settings(key,value) values('loyalty',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(n));await log(req.user.id,'loyalty_settings_update',n);return n})()}));
+const roundingRoutes=rounding.routes({app,db,auth,wrap,parse,log,z});
+const vatRoutes=vat_.routes({app,db,auth,wrap,parse,err,log,z});
 const same=(a,b)=>a.length===b.length&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
 // নতুন দোকান: প্রথমটা সবসময় খোলা যায় (SETUP_KEY দেওয়া থাকলে key লাগে); পরেরগুলো শুধু SETUP_KEY থাকলে
 app.get('/api/setup/status',wrap(async ()=>({needed:!await db.inSchema('platform',()=>db.prepare('select 1 from shops limit 1').get()),keyRequired:!!process.env.SETUP_KEY})));
@@ -79,12 +81,13 @@ app.put('/api/products/:id',auth('admin','manager'),wrap(async req=>{return db.t
 const r2=n=>Math.round(n*100)/100;
 const TZ=/^[+-]\d{1,2} hours$/.test(process.env.TZ_OFFSET||'')?process.env.TZ_OFFSET:'+6 hours';
 app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
- const d=parse(z.object({items:z.array(z.object({id:z.number().int(),qty:z.number().int().positive().max(10000)})).min(1).max(200),discount:z.number().min(0).default(0),method:z.enum(['cash','card','bkash','nagad','due']),customerId:z.number().int().optional(),at:z.string().datetime().optional(),coupon:z.string().max(30).optional(),gift:z.string().max(30).optional(),storeCreditCode:z.string().max(40).optional(),voucherCode:z.string().max(40).optional(),redeemPoints:z.number().int().min(0).max(100000).default(0),paid:z.number().min(0),customer:z.string().max(100).optional(),key:z.string().min(8).max(64)}),req.body);
+ const d=parse(z.object({items:z.array(z.object({id:z.number().int(),qty:z.number().int().positive().max(10000)})).min(1).max(200),discount:z.number().min(0).default(0),method:z.enum(['cash','card','bkash','nagad','due']),customerId:z.number().int().optional(),at:z.string().datetime().optional(),coupon:z.string().max(30).optional(),gift:z.string().max(30).optional(),storeCreditCode:z.string().max(40).optional(),voucherCode:z.string().max(40).optional(),redeemPoints:z.number().int().min(0).max(100000).default(0),roundRule:roundingRoutes.Rule.optional(),vatRule:vatRoutes.Rule.optional(),paid:z.number().min(0),customer:z.string().max(100).optional(),key:z.string().min(8).max(64)}),req.body);
  const dup=await db.prepare('select id,invoice from sales where idem_key=?').get(d.key);if(dup)return{...dup,duplicate:true};
  return await db.transaction(async ()=>{let sub=0,vat=0;const lines=[];
+  const vatRule=(d.at&&d.vatRule)||await vatRoutes.current();
   for(const it of d.items){const p=await db.prepare('select * from products where id=? and active=1 and (is_demo=0 or ?=1)').get(it.id,await app.locals.demoOn()?1:0);
    if(!p)throw err(400,'Product not found');if(p.stock<it.qty&&!d.at)throw err(409,`Not enough stock: ${p.name}`);
-   const line=p.price*it.qty;sub+=line;lines.push({p,qty:it.qty,vat:line*p.vat_rate/100});}
+   const line=p.price*it.qty;sub+=line;lines.push({p,qty:it.qty,vat:line*vat_.vatRate(vatRule,p.id)/100});}
   if(d.discount>sub)throw err(400,'Discount is more than the subtotal');
   if(d.coupon)d.discount=r2(d.discount+await app.locals.coupon(d.coupon,sub-d.discount));
   if(d.discount>sub)throw err(400,'Combined discount is more than the subtotal');
@@ -94,7 +97,9 @@ app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
   const combinedDiscount=r2(d.discount+loyaltyDiscount);
   if(combinedDiscount>sub)throw err(400,'Combined discount is more than the subtotal');
   if(req.user.role==='cashier'&&d.discount>sub*0.1+0.000001)throw err(403,'Cashier discount cannot exceed 10%');const f=sub?(sub-combinedDiscount)/sub:0;lines.forEach(l=>{l.vat=r2(l.vat*f);vat+=l.vat});
-  const total=r2(sub-combinedDiscount+vat);
+  // অফলাইন বিক্রিতে বিক্রির সময়ের নিয়মই খাটে (ক্রেতা সেই অঙ্কই দিয়েছে); নিয়ম ছাড়া পুরনো queue-তে round হয় না
+  const exact=r2(sub-combinedDiscount+vat),rule=d.at?d.roundRule||{enabled:false}:await roundingRoutes.current();
+  const roundBy=rounding.roundingFor(exact,rule,d.method),total=r2(exact+roundBy);
   if(loyalty.enabled&&customerRow){const eligibleSpend=Math.max(0,sub-combinedDiscount);pointsEarned=Math.floor(eligibleSpend/loyalty.earnAmount)*loyalty.earnPoints;}
   const hasCredit=!!d.storeCreditCode,hasVoucher=!!d.voucherCode;
   if(hasCredit&&hasVoucher)throw err(400,'Use either store credit or one voucher per sale');
@@ -114,19 +119,19 @@ app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
 
   // ড্রয়ারে আসা নগদ: gift card, store credit, voucher ও ভাংতি বাদ
   const cashReceived=['cash','due'].includes(d.method)?r2(Math.max(0,Math.min(d.paid,total-gift-creditUse))):0;
-  await db.prepare('update sales set cash_received=? where id=?').run(cashReceived,s.lastInsertRowid);
+  await db.prepare('update sales set cash_received=?,rounding=? where id=?').run(cashReceived,roundBy,s.lastInsertRowid);
   for(const l of lines){await db.prepare('insert into sale_items(sale_id,product_id,name,qty,price,vat) values(?,?,?,?,?,?)').run(s.lastInsertRowid,l.p.id,l.p.name,l.qty,l.p.price,l.vat);
    await db.prepare('update products set stock=stock-? where id=?').run(l.qty,l.p.id);}
   if(d.customerId){const nextBalance=pointsBalance-d.redeemPoints+pointsEarned;const upd=await db.prepare('update customers set due=due+?,points=points-?+? where id=? and points>=?').run(r2(total-paidNow),d.redeemPoints,pointsEarned,d.customerId,d.redeemPoints);if(upd.changes!==1)throw err(409,'Insufficient loyalty points');await db.prepare('update sales set customer_id=? where id=?').run(d.customerId,s.lastInsertRowid);if(d.redeemPoints>0)await db.prepare("insert into points_ledger(customer_id,kind,points,balance_after,sale_id,description,created_by) values(?,'redeem',?,?,?,?,?)").run(d.customerId,d.redeemPoints,nextBalance-pointsEarned,s.lastInsertRowid,'Redeemed on '+inv,req.user.id);if(pointsEarned>0)await db.prepare("insert into points_ledger(customer_id,kind,points,balance_after,sale_id,description,created_by) values(?,'earn',?,?,?,?,?)").run(d.customerId,pointsEarned,nextBalance,s.lastInsertRowid,'Earned on '+inv,req.user.id);pointsBalance=nextBalance;}
   await db.prepare('update sales set loyalty_discount=?,points_redeemed=?,points_earned=?,points_balance=?,loyalty_accounted=?,points_earned_net=?,loyalty_earn_amount=?,loyalty_earn_points=? where id=?').run(loyaltyDiscount,d.redeemPoints,pointsEarned,d.customerId?pointsBalance:null,loyalty.enabled&&customerRow?1:0,pointsEarned,loyalty.earnAmount,loyalty.earnPoints,s.lastInsertRowid);
   if(d.at){const t=Date.parse(d.at),n=Date.now();if(!(t<=n+6e4&&t>n-7*864e5))throw err(400,'Invalid offline sale time');await db.prepare('update sales set created_at=? where id=?').run(new Date(t).toISOString().slice(0,19).replace('T',' '),s.lastInsertRowid)}
-  await log(req.user.id,d.at?'sale_offline':'sale',{inv,total});return{id:s.lastInsertRowid,invoice:inv,total,loyaltyDiscount,pointsRedeemed:d.redeemPoints,pointsEarned,pointsBalance:d.customerId?pointsBalance:null,change:Math.max(0,r2(d.paid+gift+creditUse-total)),gift,creditUsed:creditUse,creditType:hasCredit?'store_credit':hasVoucher?'voucher':null,due:r2(total-paidNow)}})();})()}));
+  await log(req.user.id,d.at?'sale_offline':'sale',{inv,total});return{id:s.lastInsertRowid,invoice:inv,total,rounding:roundBy,loyaltyDiscount,pointsRedeemed:d.redeemPoints,pointsEarned,pointsBalance:d.customerId?pointsBalance:null,change:Math.max(0,r2(d.paid+gift+creditUse-total)),gift,creditUsed:creditUse,creditType:hasCredit?'store_credit':hasVoucher?'voucher':null,due:r2(total-paidNow)}})();})()}));
 
 app.post('/api/sales/:id/refund',auth('admin','manager'),wrap(()=>{throw err(410,'Cash refunds are not allowed. Use the Exchange workflow instead.')}));
 
 app.get('/api/sales',auth('admin','manager'),wrap(async ()=>await db.prepare('select id,invoice,total,method,status,created_at from sales where (is_demo=0 or ?=1) order by id desc limit 100').all(await app.locals.demoOn()?1:0)));
 app.get('/api/reports/daily',auth('admin','manager'),wrap(async ()=>{return db.snapshot(async()=>{const d={d:await app.locals.demoOn()?1:0},t={...d,z:TZ};return{
- summary:await db.prepare("select count(*) orders,coalesce(sum(total),0) revenue,coalesce(sum(vat),0) vat from sales where status='completed' and (is_demo=0 or @d=1) and (created_at+@z::interval)::date=(utc_now()+@z::interval)::date").get(t),
+ summary:await db.prepare("select count(*) orders,coalesce(sum(total),0) revenue,coalesce(sum(vat),0) vat,coalesce(sum(rounding),0) rounding from sales where status='completed' and (is_demo=0 or @d=1) and (created_at+@z::interval)::date=(utc_now()+@z::interval)::date").get(t),
  top:await db.prepare("select si.name,sum(si.qty) qty from sale_items si join sales s on s.id=si.sale_id where s.status='completed' and (s.is_demo=0 or @d=1) and (s.created_at+@z::interval)::date=(utc_now()+@z::interval)::date group by si.name order by qty desc,si.name limit 5").all(t),
  lowStock:await db.prepare('select name,stock from products where stock<=low_stock and active=1 and (is_demo=0 or @d=1) order by id').all(d)}})()}));
 
@@ -138,7 +143,7 @@ app.post('/api/shifts/close',auth(),wrap(async req=>{return db.transaction(async
  const sum=async q=>(await db.prepare(q).get(req.user.id,s.opened_at)).t;
  const cash=await sum("select coalesce(sum(coalesce(cash_received,case when method='cash' then total else 0 end)),0) t from sales where user_id=? and status='completed' and created_at>=?")
   +await sum("select coalesce(sum(amount),0) t from due_payments where collected_by=? and method='cash' and created_at>=?")
-  +await sum("select coalesce(sum(greatest(replacement_value-returned_value,0)),0) t from exchanges where processed_by=? and created_at>=?");
+  +await sum("select coalesce(sum(greatest(replacement_value-returned_value,0)+rounding),0) t from exchanges where processed_by=? and created_at>=?");
  await db.prepare("update shifts set closing=?,closed_at=utc_now() where id=?").run(d.closing,s.id);
  return{expected:r2(s.opening+cash),counted:d.closing,difference:r2(d.closing-s.opening-cash)}})()}));
 
@@ -146,7 +151,7 @@ app.post('/api/users',auth('admin'),wrap(async req=>{const d=parse(z.object({use
  try{await db.prepare('insert into users(username,pass_hash,role) values(?,?,?)').run(d.username,bcrypt.hashSync(d.password,12),d.role);await log(req.user.id,'user_create',{u:d.username,role:d.role});return{ok:1}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This username already exists')}}));
 app.get('/api/audit',auth('admin'),wrap(async ()=>await db.prepare('select * from audit order by id desc limit 200').all()));
 
-require('./extra')({app,db,auth,wrap,parse,err,log,z});
+require('./extra')({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding:roundingRoutes.current,vat_,currentVat:vatRoutes.current});
 require('./extra2')({app,db,auth,wrap,parse,err,log,z});
 
 require('./demo')({app,db,auth,wrap,parse,err,log,z});

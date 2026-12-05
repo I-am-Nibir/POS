@@ -1,41 +1,125 @@
-import {__} from './i18n.js';
-import React,{useEffect,useState} from 'react';
-import {api} from './App.jsx';
-const money=n=>'৳'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-export default function Exchange(){
- const me=JSON.parse(sessionStorage.getItem('u')||'{}');const [cfg,C]=useState(null),[creditCfg,CC]=useState({expiryDays:365}),[invoice,I]=useState(''),[data,D]=useState(null),[qty,Q]=useState({}),[condition,K]=useState({}),[reps,R]=useState([]),[products,P]=useState([]),[history,H]=useState([]),[busy,B]=useState(false),[msg,M]=useState(''),[extra,E]=useState('0');
- const load=()=>{api('/exchange/settings').then(C);api('/exchange/history').then(H);api('/products').then(P);api('/credit/settings').then(CC).catch(()=>{})};
- useEffect(()=>{load()},[]);
- const find=async(v=invoice)=>{M('');D(null);try{const x=await api('/exchange/invoice/'+encodeURIComponent(v.trim()));D(x);Q({});K({});I(x.sale.invoice)}catch(e){M(e.message)}};
- const addRep=()=>R(a=>[...a,{productId:'',qty:1}]);
- // Keep the live preview identical to the server-side exchange valuation.
- const discountFactor=data?.sale?.subtotal?Math.max(0,1-Number(data.sale.discount||0)/Number(data.sale.subtotal)):1;
- const returnValue=(line)=>{const q=Number(qty[line.sale_item_id]||0);if(!q||(condition[line.sale_item_id]||'unused_original')!=='unused_original')return 0;const unit=Number(line.price||0)*discountFactor+(Number(line.qty)?Number(line.vat||0)/Number(line.qty):0);return unit*q};
- const replacementValue=(line)=>{const product=products.find(p=>String(p.id)===String(line.productId));return product?Number(product.price||0)*Number(line.qty||0):0};
- const returnedTotal=data?Math.round(data.lines.reduce((a,line)=>a+returnValue(line),0)*100)/100:0;
- const replacementTotal=Math.round(reps.reduce((a,line)=>a+replacementValue(line),0)*100)/100;
- const settlement=Math.round((replacementTotal-returnedTotal)*100)/100;
- const creditMode=cfg?.lowerPriceMode||'store_credit';
- const dueAdjust=settlement<0&&creditMode!=='no_credit'?Math.min(Number(data?.customerDue||0),-settlement):0;
- const creditAmount=settlement<0&&creditMode!=='no_credit'?Math.round((-settlement-dueAdjust)*100)/100:0;
- const amountToCollect=Math.max(0,settlement);
- const submit=async()=>{B(true);M('');try{const result=await api('/exchange',{method:'POST',body:{invoice,items:data.lines.filter(x=>Number(qty[x.sale_item_id]||0)>0).map(x=>({saleItemId:x.sale_item_id,qty:Number(qty[x.sale_item_id]),condition:condition[x.sale_item_id]||'unused_original'})),replacements:reps.filter(x=>x.productId).map(x=>({productId:Number(x.productId),qty:Number(x.qty)})),extraPaid:Number(extra)}});M(`Exchange completed: ${result.code}. Returned ${money(result.returned)}, replacement ${money(result.replacement)}. ${result.dueAdjusted>0?`${money(result.dueAdjusted)} ${__('বাকি থেকে কাটা হয়েছে')}. `:''}${result.creditMode==='none'?'':`Credit: ${money(result.creditValue)} (${result.creditMode}) ${result.voucherCode||''}`}`);D(null);I('');Q({});R([]);load()}catch(e){M(e.message)}finally{B(false)}};
- if(!cfg)return <p>Loading exchange settings…</p>;
- return <div style={{display:'grid',gap:16}}>
-  {me.role==='admin'&&<section className="card"><h3>Store Credit & Voucher Settings</h3><label>Expiry after issue (days) <input type="number" min="1" max="3650" value={creditCfg.expiryDays||365} onChange={e=>CC({...creditCfg,expiryDays:Number(e.target.value)})}/></label><button onClick={async()=>{try{await api('/credit/settings',{method:'PUT',body:creditCfg});M('Credit and voucher expiry settings saved.')}catch(e){M(e.message)}}}>Save credit settings</button><p><small>Store credit is linked to the customer account. Exchange vouchers can be redeemed once. Both expire after the configured period. A voucher can be redeemed only once; any unused remainder is forfeited.</small></p></section>}
-  {me.role==='admin'&&<section className="card"><h3>Exchange Settings</h3><div style={{display:'flex',gap:14,flexWrap:'wrap',alignItems:'center'}}><label><input type="checkbox" checked={!!cfg.enabled} onChange={e=>C({...cfg,enabled:e.target.checked})}/> Enable exchange</label><label>Period (days) <input type="number" min="0" max="365" value={cfg.days} onChange={e=>C({...cfg,days:Number(e.target.value)})}/></label><label><input type="checkbox" checked={!!cfg.allowPartial} onChange={e=>C({...cfg,allowPartial:e.target.checked})}/> Partial exchange</label><label><input type="checkbox" checked={!!cfg.allowFull} onChange={e=>C({...cfg,allowFull:e.target.checked})}/> Full exchange</label><label>Lower-price difference <select value={cfg.lowerPriceMode} onChange={e=>C({...cfg,lowerPriceMode:e.target.value})}><option value="store_credit">Store credit</option><option value="voucher">Exchange voucher</option><option value="no_credit">No credit</option></select></label></div><label style={{display:'block',marginTop:10}}>Excluded categories (comma separated)<input style={{width:'100%'}} value={(cfg.excludedCategories||[]).join(', ')} onChange={e=>C({...cfg,excludedCategories:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/></label><button onClick={async()=>{try{await api('/exchange/settings',{method:'PUT',body:cfg});M('Exchange settings saved.')}catch(e){M(e.message)}}}>Save settings</button></section>}
-  <section className="card"><h3>Exchange by Invoice</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input placeholder="Scan or enter invoice barcode" value={invoice} onChange={e=>I(e.target.value)} onKeyDown={e=>e.key==='Enter'&&find()}/><button onClick={()=>find()}>Find Invoice</button><span style={{fontSize:12,alignSelf:'center'}}>USB barcode scanner: focus the invoice field and scan (presses Enter automatically).</span></div>
-  {data&&<><p><b>{data.sale.invoice}</b> · {data.sale.created_at} · {money(data.sale.total)} · {data.age} day(s) old</p>{!data.eligible?<p style={{color:'#b91c1c'}}>This invoice is not eligible for exchange. Check exchange period, invoice status and settings.</p>:<><h4>Products being exchanged</h4><div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th>Product</th><th>Sold</th><th>Already exchanged</th><th>Available</th><th>Qty</th><th>Condition</th><th>Calculated return value</th></tr></thead><tbody>{data.lines.map(x=><tr key={x.sale_item_id}><td>{x.name}</td><td>{x.qty}</td><td>{x.exchanged}</td><td>{x.qty-x.exchanged}</td><td><input type="number" min="0" max={x.qty-x.exchanged} style={{width:65}} value={qty[x.sale_item_id]||''} onChange={e=>Q({...qty,[x.sale_item_id]:Math.min(x.qty-x.exchanged,Math.max(0,Number(e.target.value)||0))})}/></td><td><select value={condition[x.sale_item_id]||'unused_original'} onChange={e=>K({...condition,[x.sale_item_id]:e.target.value})}><option value="unused_original">Unused, original condition</option><option value="used">Used</option><option value="damaged">Damaged</option><option value="altered">Altered</option></select></td><td style={{fontWeight:700,color:returnValue(x)>0?'#15803d':'#64748b'}}>{returnValue(x)>0?money(returnValue(x)):'—'}</td></tr>)}</tbody></table></div><h4>Replacement products</h4>{reps.map((x,i)=><div key={i} style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap',alignItems:'center'}}><select value={x.productId} onChange={e=>R(a=>a.map((v,j)=>j===i?{...v,productId:e.target.value}:v))}><option value="">Select product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {money(p.price)} · Stock {p.stock}</option>)}</select><input type="number" min="1" value={x.qty} style={{width:70}} onChange={e=>R(a=>a.map((v,j)=>j===i?{...v,qty:Math.max(1,Number(e.target.value)||1)}:v))}/><strong style={{fontSize:16,minWidth:130}}>Calculated: {money(replacementValue(x))}</strong><button onClick={()=>R(a=>a.filter((_,j)=>j!==i))}>Remove</button></div>)}<button onClick={addRep}>+ Add replacement product</button><section style={{marginTop:18,padding:16,border:'2px solid var(--border,#d1d5db)',borderRadius:14,display:'grid',gap:12}}>
- <h3 style={{margin:0}}>Exchange Calculation</h3>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-  <div style={{background:'var(--surface-2,#f3f4f6)',borderRadius:10,padding:14}}><small>Returned products value</small><div style={{fontSize:24,fontWeight:800}}>{money(returnedTotal)}</div></div>
-  <div style={{background:'var(--surface-2,#f3f4f6)',borderRadius:10,padding:14}}><small>Replacement products value</small><div style={{fontSize:24,fontWeight:800}}>{money(replacementTotal)}</div></div>
- </div>
- {settlement>0?<div style={{background:'#fff7ed',border:'1px solid #fdba74',borderRadius:12,padding:16}}><small>Additional amount customer must pay</small><div style={{fontSize:30,fontWeight:900,color:'#c2410c'}}>{money(amountToCollect)}</div><label style={{display:'block',marginTop:8}}>Amount actually collected <input type="number" min="0" step="0.01" value={extra} onChange={e=>E(e.target.value)} style={{fontSize:18,fontWeight:700,maxWidth:220}}/></label><small>Exchange cannot be completed until the full difference is collected.</small></div>:settlement<0?<div style={{background:'#ecfdf5',border:'2px solid #86efac',borderRadius:12,padding:16}}><small>{creditMode==='store_credit'?'Store Credit to issue':creditMode==='voucher'?'Exchange Voucher value':'Unused price difference (no credit by Admin setting)'}</small><div style={{fontSize:32,fontWeight:900,color:'#15803d'}}>{money(creditMode==='no_credit'?-settlement:creditAmount)}</div>{dueAdjust>0&&<div style={{fontWeight:700,color:'#b45309'}}>{money(dueAdjust)} {__('আগে কাস্টমারের বাকি থেকে কাটা হবে')}</div>}<small>{creditMode==='store_credit'?'Will be added to the original customer account. No cash refund.':creditMode==='voucher'?'A one-time exchange voucher will be generated.':'Admin has disabled credit for lower-value exchanges.'}</small></div>:<div style={{background:'var(--surface-2,#f3f4f6)',borderRadius:10,padding:14,fontSize:20,fontWeight:800}}>No price difference · ৳0.00</div>}
- <p style={{margin:0}}><small>Return value uses the original sale price, allocated VAT and original sale discount. Replacement value uses the current product selling price. Only unused products in original condition are accepted. NO RETURN – NO REFUND.</small></p>
- </section><button disabled={busy||!data.lines.some(x=>Number(qty[x.sale_item_id]||0)>0)||!reps.some(x=>x.productId)||amountToCollect>Number(extra||0)} onClick={submit}>{busy?'Processing…':'Complete Exchange'}</button></>}</>}
-  </section>
-  <section className="card"><h3>Exchange History</h3><div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th>Exchange ID</th><th>Invoice</th><th>Processed by</th><th>Returned</th><th>Replacement</th><th>Credit mode</th><th>Date</th></tr></thead><tbody>{history.map(x=><tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name} (#{x.processed_by})</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{x.credit_mode}</td><td>{x.created_at}</td></tr>)}</tbody></table></div></section>
-  {msg&&<p role="status">{msg}</p>}
- </div>
+// পণ্য বদল (cash refund নেই)
+import React, { useEffect, useState } from 'react';
+import { api } from './App.jsx';
+import { __, tv, when } from './i18n.js';
+import { roundingFor, roundingDefaults } from './rounding.js';
+import { vatRate, vatDefaults } from './vat.js';
+const money = n => '৳' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const r2 = n => Math.round(n * 100) / 100;
+
+export default function Exchange() {
+  const me = JSON.parse(sessionStorage.getItem('u') || '{}');
+  const [cfg, setCfg] = useState(null), [creditCfg, setCreditCfg] = useState({ expiryDays: 365 }), [rule, setRule] = useState(roundingDefaults), [vatRule, setVatRule] = useState(vatDefaults),
+    [invoice, setInvoice] = useState(''), [data, setData] = useState(null), [qty, setQty] = useState({}), [condition, setCondition] = useState({}),
+    [reps, setReps] = useState([]), [products, setProducts] = useState([]), [history, setHistory] = useState([]), [busy, setBusy] = useState(false),
+    [msg, setMsg] = useState(null), [extra, setExtra] = useState('');
+  const fail = e => setMsg({ t: e.message, bad: true });
+  const load = () => {
+    api('/exchange/settings').then(setCfg).catch(fail); api('/exchange/history').then(setHistory).catch(fail); api('/products').then(setProducts).catch(fail);
+    api('/rounding-settings').then(setRule).catch(() => {}); api('/vat-settings').then(setVatRule).catch(() => {}); if (me.role === 'admin') api('/credit/settings').then(setCreditCfg).catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
+  const find = async () => {
+    setMsg(null); setData(null);
+    try { const x = await api('/exchange/invoice/' + encodeURIComponent(invoice.trim())); setData(x); setQty({}); setCondition({}); setReps([]); setExtra(''); setInvoice(x.sale.invoice); }
+    catch (e) { fail(e); }
+  };
+  const save = (path, body) => async () => { try { await api(path, { method: 'PUT', body }); setMsg({ t: __('সেভ হয়েছে') }); } catch (e) { fail(e); } };
+
+  // preview-এর হিসাব server-এর মতোই
+  const sale = data?.sale;
+  const discountFactor = sale?.subtotal ? Math.max(0, 1 - Number(sale.discount || 0) / Number(sale.subtotal)) : 1;
+  const paidFactor = sale && sale.total - sale.rounding > 0 ? sale.total / (sale.total - sale.rounding) : 1;
+  const returnValue = line => {
+    const q = Number(qty[line.sale_item_id] || 0);
+    if (!q || (condition[line.sale_item_id] || 'unused_original') !== 'unused_original') return 0;
+    return (Number(line.price || 0) * discountFactor + (Number(line.qty) ? Number(line.vat || 0) / Number(line.qty) : 0)) * paidFactor * q;
+  };
+  const replacementValue = line => {
+    const p = products.find(x => String(x.id) === String(line.productId));
+    const amount = Number(p?.price || 0) * Number(line.qty || 0);
+    return amount + r2(amount * (p ? vatRate(vatRule, p.id) : 0) / 100);
+  };
+  const returned = data ? r2(data.lines.reduce((a, l) => a + returnValue(l), 0)) : 0;
+  const replacement = r2(reps.reduce((a, l) => a + replacementValue(l), 0));
+  const diff = r2(replacement - returned);
+  const roundBy = diff > 0 ? roundingFor(diff, rule, 'cash') : 0;
+  const collect = diff > 0 ? r2(diff + roundBy) : 0;
+  const mode = cfg?.lowerPriceMode || 'store_credit';
+  const dueAdjust = diff < 0 && mode !== 'no_credit' ? Math.min(Number(data?.customerDue || 0), -diff) : 0;
+  const credit = diff < 0 && mode !== 'no_credit' ? r2(-diff - dueAdjust) : 0;
+  const hasReturn = data?.lines.some(x => Number(qty[x.sale_item_id] || 0) > 0), hasRep = reps.some(x => x.productId);
+
+  const submit = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api('/exchange', { method: 'POST', body: {
+        invoice,
+        items: data.lines.filter(x => Number(qty[x.sale_item_id] || 0) > 0).map(x => ({ saleItemId: x.sale_item_id, qty: Number(qty[x.sale_item_id]), condition: condition[x.sale_item_id] || 'unused_original' })),
+        replacements: reps.filter(x => x.productId).map(x => ({ productId: Number(x.productId), qty: Number(x.qty) })),
+        extraPaid: Number(extra || 0),
+      } });
+      const parts = [__('এক্সচেঞ্জ সম্পন্ন: {0}', [r.code]), __('ফেরত {0}, নতুন পণ্য {1}', [money(r.returned), money(r.replacement)])];
+      if (r.dueAdjusted > 0) parts.push(`${money(r.dueAdjusted)} ${__('বাকি থেকে কাটা হয়েছে')}`);
+      if (r.creditMode !== 'none' && r.creditValue > 0) parts.push(`${tv(r.creditMode)}: ${money(r.creditValue)} ${r.voucherCode || ''}`);
+      setMsg({ t: parts.join(' · ') }); setData(null); setInvoice(''); setQty({}); setReps([]); load();
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+
+  if (!cfg) return <p>{msg ? msg.t : __('লোড হচ্ছে...')}</p>;
+  const status = msg && <p role="status" className={'notice ' + (msg.bad ? 'bad' : 'good')}>{msg.t}</p>;
+  const check = (k, label) => <label className="check"><input type="checkbox" checked={!!cfg[k]} onChange={e => setCfg({ ...cfg, [k]: e.target.checked })} />{__(label)}</label>;
+  return <div className="stack">
+    {status}
+    <section className="card"><h3>{__('ইনভয়েস দিয়ে এক্সচেঞ্জ')}</h3>
+      <div className="inline"><input placeholder={__('ইনভয়েস নম্বর লিখুন বা স্ক্যান করুন')} value={invoice} onChange={e => setInvoice(e.target.value)} onKeyDown={e => e.key === 'Enter' && invoice.trim() && find()} /><button className="primary" disabled={!invoice.trim()} onClick={find}>{__('ইনভয়েস খুঁজুন')}</button></div>
+      {data && <>
+        <p><b>{sale.invoice}</b> · {when(sale.created_at)} · {money(sale.total)} · {__('{0} দিন আগের', [data.age])}</p>
+        {!data.eligible ? <p className="notice bad">{__('এই ইনভয়েস এক্সচেঞ্জ করা যাবে না। মেয়াদ, ইনভয়েস-এর অবস্থা ও সেটিং দেখুন।')}</p> : <>
+          <h4>{__('যে পণ্য ফেরত আসছে')}</h4>
+          <div className="scroll"><table><thead><tr>{['পণ্য', 'বিক্রি', 'আগে বদলানো', 'বাকি আছে', 'পরিমাণ', 'অবস্থা', 'ফেরত মূল্য'].map(h => <th key={h}>{__(h)}</th>)}</tr></thead><tbody>
+            {data.lines.map(x => <tr key={x.sale_item_id}><td>{x.name}</td><td>{x.qty}</td><td>{x.exchanged}</td><td>{x.qty - x.exchanged}</td>
+              <td><input className="short" aria-label={__('পরিমাণ')} type="number" min="0" max={x.qty - x.exchanged} value={qty[x.sale_item_id] || ''} onChange={e => setQty({ ...qty, [x.sale_item_id]: Math.min(x.qty - x.exchanged, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} /></td>
+              <td><select aria-label={__('অবস্থা')} value={condition[x.sale_item_id] || 'unused_original'} onChange={e => setCondition({ ...condition, [x.sale_item_id]: e.target.value })}>{['unused_original', 'used', 'damaged', 'altered'].map(c => <option key={c} value={c}>{tv(c)}</option>)}</select></td>
+              <td><b className={returnValue(x) > 0 ? 'good' : ''}>{returnValue(x) > 0 ? money(returnValue(x)) : '—'}</b></td></tr>)}
+          </tbody></table></div>
+          <h4>{__('বদলে যে পণ্য যাচ্ছে')}</h4>
+          {reps.map((x, i) => <div key={i} className="inline">
+            <select aria-label={__('পণ্য')} value={x.productId} onChange={e => setReps(a => a.map((v, j) => j === i ? { ...v, productId: e.target.value } : v))}><option value="">{__('পণ্য বাছুন')}</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} {p.size} {p.color} · {money(p.price)} · {__('স্টক ')}{p.stock}</option>)}</select>
+            <input className="short" aria-label={__('পরিমাণ')} type="number" min="1" value={x.qty} onChange={e => setReps(a => a.map((v, j) => j === i ? { ...v, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : v))} />
+            <b>{money(replacementValue(x))}</b><button onClick={() => setReps(a => a.filter((_, j) => j !== i))}>{__('মুছুন')}</button></div>)}
+          <button onClick={() => setReps(a => [...a, { productId: '', qty: 1 }])}>{__('+ পণ্য যোগ করুন')}</button>
+          <div className="totals">
+            <div className="tile"><small>{__('ফেরত পণ্যের মূল্য')}</small><b>{money(returned)}</b></div>
+            <div className="tile"><small>{__('নতুন পণ্যের মূল্য')}</small><b>{money(replacement)}</b></div>
+          </div>
+          {hasReturn && hasRep && (diff > 0 ? <div className="notice warn"><small>{__('ক্রেতাকে আরও দিতে হবে')}</small><div className="big">{money(collect)}</div>
+            {roundBy !== 0 && <small>{__('রাউন্ডিং')} {roundBy > 0 ? '+' : '−'}{money(Math.abs(roundBy))}</small>}
+            <div className="inline"><label>{__('আসলে যত নেওয়া হলো')} <input type="number" min="0" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} /></label><button onClick={() => setExtra(String(collect))}>{__('ঠিক টাকা')}</button></div>
+          </div> : diff < 0 ? <div className="notice good"><small>{mode === 'no_credit' ? __('বাকি থাকা পার্থক্য (অ্যাডমিন সেটিং অনুযায়ী ক্রেডিট নেই)') : tv(mode)}</small><div className="big">{money(mode === 'no_credit' ? -diff : credit)}</div>
+            {dueAdjust > 0 && <div>{money(dueAdjust)} {__('আগে কাস্টমারের বাকি থেকে কাটা হবে')}</div>}</div>
+            : <div className="notice"><b>{__('দামের কোনো পার্থক্য নেই')}</b></div>)}
+          <p className="mut">{__('ফেরত মূল্য ধরা হয় আসল বিক্রির দাম, ভ্যাট ও ডিসকাউন্ট অনুযায়ী; নতুন পণ্যের বর্তমান দাম। শুধু অব্যবহৃত পণ্য নেওয়া হয়। টাকা ফেরত দেওয়া হয় না।')}</p>
+          <button className="primary" disabled={busy || !hasReturn || !hasRep || collect > Number(extra || 0)} onClick={submit}>{busy ? '...' : __('এক্সচেঞ্জ সম্পন্ন করুন')}</button>
+        </>}
+      </>}
+    </section>
+    <section className="card"><h3>{__('এক্সচেঞ্জ-এর তালিকা')}</h3>
+      {!history.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr>{['এক্সচেঞ্জ নম্বর', 'ইনভয়েস', 'করেছেন', 'ফেরত', 'নতুন পণ্য', 'পার্থক্যের ব্যবস্থা', 'তারিখ'].map(h => <th key={h}>{__(h)}</th>)}</tr></thead><tbody>
+        {history.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name}</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{tv(x.credit_mode)}</td><td>{when(x.created_at)}</td></tr>)}
+      </tbody></table></div>}
+    </section>
+    {me.role === 'admin' && <section className="card form-card"><h3>{__('এক্সচেঞ্জ-এর সেটিং')}</h3>
+      {check('enabled', 'এক্সচেঞ্জ চালু')}{check('allowPartial', 'আংশিক এক্সচেঞ্জ')}{check('allowFull', 'সম্পূর্ণ এক্সচেঞ্জ')}
+      <label>{__('কত দিনের মধ্যে')}<input type="number" min="0" max="365" value={cfg.days} onChange={e => setCfg({ ...cfg, days: Number(e.target.value) })} /></label>
+      <label>{__('নতুন পণ্যের দাম কম হলে')}<select value={cfg.lowerPriceMode} onChange={e => setCfg({ ...cfg, lowerPriceMode: e.target.value })}>{['store_credit', 'voucher', 'no_credit'].map(m => <option key={m} value={m}>{tv(m)}</option>)}</select></label>
+      <label>{__('যে ক্যাটাগরি বদলানো যাবে না (কমা দিয়ে লিখুন)')}<input value={(cfg.excludedCategories || []).join(',')} onChange={e => setCfg({ ...cfg, excludedCategories: e.target.value.split(',') })} /></label>
+      <button className="primary" onClick={save('/exchange/settings', { ...cfg, excludedCategories: (cfg.excludedCategories || []).map(x => x.trim()).filter(Boolean) })}>{__('সেভ')}</button>
+    </section>}
+    {me.role === 'admin' && <section className="card form-card"><h3>{__('স্টোর ক্রেডিট ও ভাউচার')}</h3>
+      <label>{__('দেওয়ার পর কত দিন মেয়াদ')}<input type="number" min="1" max="3650" value={creditCfg.expiryDays || ''} onChange={e => setCreditCfg({ ...creditCfg, expiryDays: Number(e.target.value) })} /></label>
+      <p className="mut">{__('স্টোর ক্রেডিট কাস্টমারের হিসাবে থাকে। ভাউচার একবারই ব্যবহার করা যায়; বাকি অংশ বাতিল হয়।')}</p>
+      <button className="primary" onClick={save('/credit/settings', creditCfg)}>{__('সেভ')}</button>
+    </section>}
+  </div>;
 }

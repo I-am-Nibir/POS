@@ -2,6 +2,7 @@ import {__} from './i18n.js';
 import { useState, useEffect } from 'react';
 import { TrendingUp, ShoppingBag, Wallet, AlertTriangle, Coins, Percent } from 'lucide-react';
 import { api } from './App.jsx';
+import { when } from './i18n.js';
 const tk = n => __("৳") + Math.round(Number(n || 0)).toLocaleString('en-IN'),
   dh = o => new Date(Date.now() + 6 * 3600e3 + o * 864e5).toISOString().slice(0, 10);
 const MN = {
@@ -91,7 +92,7 @@ export default function Dash() {
    <div className="card"><h4>{__("কম স্টক")}</h4>{!low.length && <p className="mut">{__("সব পণ্যের স্টক ঠিক আছে")}</p>}{low.slice(0, 8).map(p => <div key={p.id} className="li"><span>{p.name} {p.size} {p.color}</span><b style={{
             color: '#ef4444'
           }}>{p.stock}</b></div>)}</div>
-   <div className="card"><h4>{__("সাম্প্রতিক বিক্রি")}</h4>{!d.sales.length && <p className="mut">{__("তথ্য নেই")}</p>}{d.sales.slice(0, 8).map(s => <div key={s.id} className="li"><span>{s.invoice}<br /><small className="mut">{new Date(s.created_at.replace(' ', 'T') + 'Z').toLocaleString('en-GB')} · {MN[s.method] || s.method}</small></span><b style={{
+   <div className="card"><h4>{__("সাম্প্রতিক বিক্রি")}</h4>{!d.sales.length && <p className="mut">{__("তথ্য নেই")}</p>}{d.sales.slice(0, 8).map(s => <div key={s.id} className="li"><span>{s.invoice}<br /><small className="mut">{when(s.created_at)} · {MN[s.method] || s.method}</small></span><b style={{
             textDecoration: s.status === 'refunded' ? 'line-through' : 'none'
           }}>{tk(s.total)}</b></div>)}</div></div><DemoData /></div>;
 }
