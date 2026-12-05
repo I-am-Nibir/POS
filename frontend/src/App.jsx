@@ -1,14 +1,16 @@
 import {__} from './i18n.js';
-import { rl, srv, lang, setLang } from './i18n.js';
+import { rl, tv, srv, lang, setLang } from './i18n.js';
 import { adoptOldStorage } from './store.js';
 import { useState, useEffect } from 'react';
-import JsBarcode from 'jsbarcode';
-import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard } from 'lucide-react';
+import { receipt } from './receipt.js';
+import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard, Coins, Percent } from 'lucide-react';
 import { Customers, Stock, Finance } from './Extra.jsx';
 import SellPOS from './Sell.jsx';
 import Dash from './Dash.jsx';
 import ReceiptSettings from './ReceiptSettings.jsx';
 import LoyaltySettings from './LoyaltySettings.jsx';
+import RoundingSettings from './RoundingSettings.jsx';
+import VatSettings from './VatSettings.jsx';
 import Exchange from './Exchange.jsx';
 import Subscription, { subText } from './Subscription.jsx';
 import { saveSub } from './offline.js';
@@ -88,14 +90,16 @@ export default function App() {
     { id:'dash', label:__("ড্যাশবোর্ড"), icon:LayoutDashboard, show:mgr },
     { id:'pos', label:__("বিক্রি"), icon:ShoppingCart, show:true },
     { id:'products', label:__("পণ্য"), icon:Package, show:mgr },
-    { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:'List of Customers',icon:UserRound,show:true},{id:'loyalty',label:'Loyalty Program',icon:Trophy,show:user.role==='admin'}] },
+    { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:__("কাস্টমার তালিকা"),icon:UserRound,show:true},{id:'loyalty',label:__("রিওয়ার্ড পয়েন্ট"),icon:Trophy,show:user.role==='admin'}] },
     { id:'stock', label:__("স্টক/সাপ্লায়ার"), icon:Boxes, show:mgr },
-    { id:'finance', label:'Finance', icon:Wallet, show:mgr, children:[{id:'accounts',label:'Accounts',icon:CreditCard,show:mgr},{id:'exchange',label:'Exchange',icon:ArrowLeftRight,show:mgr}] },
+    { id:'finance', label:__("হিসাব"), icon:Wallet, show:mgr, children:[{id:'accounts',label:__("লাভ ও খরচ"),icon:CreditCard,show:mgr},{id:'exchange',label:__("পণ্য বদল"),icon:ArrowLeftRight,show:mgr}] },
     { id:'promo', label:__("কুপন/গিফট"), icon:Tag, show:mgr },
     { id:'labels', label:__("লেবেল"), icon:Printer, show:mgr },
     { id:'rep2', label:__("রিপোর্ট"), icon:BarChart3, show:mgr },
     { id:'users', label:__("ইউজার"), icon:ShieldCheck, show:user.role==='admin' },
-    { id:'receipt', label:'Receipt Settings', icon:Printer, show:user.role==='admin' },
+    { id:'receipt', label:__("রসিদের সেটিং"), icon:Printer, show:user.role==='admin' },
+    { id:'vat', label:__("ভ্যাট"), icon:Percent, show:user.role==='admin' },
+    { id:'rounding', label:__("রাউন্ডিং"), icon:Coins, show:user.role==='admin' },
     { id:'sub', label:__("সাবস্ক্রিপশন"), icon:CreditCard, show:user.role==='admin' }
   ];
   const allNav = NAV.flatMap(n => [n,...(n.children||[])]);
@@ -118,7 +122,7 @@ export default function App() {
         setUser(null);
       }}><LogOut size={18} /><span>{__("লগআউট")}</span></button></aside>
   <main className={'main' + (dark ? ' dark' : '')}>{warn && <div role="status" className={'subbar' + (sub.expired ? ' bad' : '')}><span>{subText(sub)}</span>{user.role === 'admin' && <button type="button" onClick={() => setTab('sub')}>{__("বিস্তারিত")}</button>}</div>}{tab === 'pos' ? <SellPOS /> : <><h2 className="ptitle">{label}</h2><div className="page">
-   {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</main></div>;
+   {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'vat' && <VatSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'rounding' && <RoundingSettings />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</main></div>;
 }
 const lastShop = () => { try { return localStorage.getItem('lastShop') || ''; } catch { return ''; } };
 function LangSwitch({
@@ -290,41 +294,5 @@ function Report() {
         color: 'red'
       }}>{t.name} — {t.stock}</div>)}</div></div>;
 }
-const esc = x => String(x).replace(/[&<>"']/g, c => ({
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;'
-})[c]);
-export function receipt(r, lines, total, vat, disc, settings = {}, targetWindow = null) {
-  const s={paper:'80',name:'Dokan POS',showName:true,showLogo:true,showAddress:true,showPhone:true,showEmail:true,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showThankYou:true,thankYou:'Thank you for your purchase!',showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'Thank you for shopping with us.',...settings};
-  const width=s.paper==='58'?'54mm':'76mm'; const w=targetWindow||window.open('','_blank','width=380,height=700'); if(!w)return;
-  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let barcodeSvg=''; try { const node=document.createElementNS('http://www.w3.org/2000/svg','svg'); JsBarcode(node, String(r.invoice||''), {format:'CODE128',displayValue:false,width:1,height:28,margin:0}); barcodeSvg=node.outerHTML; } catch {}
-  const rows=lines.map(l=>`<div class="item"><span>${esc(l.p.name)}${s.showProductId?`<small><br>${esc(l.p.sku||l.p.id)}</small>`:''}<br>${l.qty} × ${Number(l.p.price).toFixed(2)}</span><b>${(l.p.price*l.qty).toFixed(2)}</b></div>`).join('');
-  w.document.write(`<!doctype html><html><head><title>Receipt ${esc(r.invoice)}</title><style>@page{size:${s.paper}mm auto;margin:2mm}*{box-sizing:border-box}body{font:12px/1.4 Arial,sans-serif;width:${width};margin:0 auto;color:#111}.c{text-align:center}.logo{max-width:65%;max-height:65px;object-fit:contain}.item,.line{display:flex;justify-content:space-between;gap:8px}.item{margin:6px 0;text-align:left}hr{border:0;border-top:1px dashed #555;margin:8px 0}.total{font-size:16px;font-weight:bold}.muted{font-size:11px}.invoice-barcode{width:100%;max-width:100%;overflow:hidden;margin:8px 0}.invoice-barcode svg{display:block;width:100%;max-width:100%;height:28px;margin:0 auto}.exchange-policy{font-size:10px;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.35;margin-top:8px}.exchange-policy b{display:block;text-align:center;margin:4px 0}</style></head><body><div class="c">${s.showLogo&&s.logo?`<img class="logo" src="${s.logo}">`:''}${s.showName?`<h2>${esc(s.name)}</h2>`:''}${s.showAddress&&s.address?`<div>${esc(s.address)}</div>`:''}${s.showPhone&&s.phone?`<div>${esc(s.phone)}</div>`:''}${s.showEmail&&s.email?`<div>${esc(s.email)}</div>`:''}${s.showWebsite&&s.website?`<div>${esc(s.website)}</div>`:''}</div><hr><div>Invoice: ${esc(r.invoice)}</div><div>${esc(r.created_at?new Date(String(r.created_at).replace(' ','T')+'Z').toLocaleString():new Date().toLocaleString())}</div>${r.status&&r.status!=='completed'?`<div><b>Status: ${esc(r.status.toUpperCase())}</b></div>`:''}${s.showCustomer?`<div>Customer: ${esc(r.customer||'Walking customer')}</div>`:''}${s.showCashier?`<div>Cashier: ${esc(r.cashier||'')}</div>`:''}<hr><b>PRODUCT / QTY / AMOUNT</b>${rows}<hr><div class="line"><span>Subtotal</span><span>${(total+disc-vat).toFixed(2)}</span></div>${s.showDiscount?`<div class="line"><span>Discount</span><span>-${Number(disc).toFixed(2)}</span></div>`:''}${s.showTax?`<div class="line"><span>VAT / Tax</span><span>${Number(vat).toFixed(2)}</span></div>`:''}<div class="line total"><span>GRAND TOTAL</span><span>${Number(total).toFixed(2)}</span></div>${s.showPayment?`<div class="line"><span>Payment</span><span>${esc(r.method||'')}</span></div>`:''}<div class="line"><span>Paid</span><span>${Number(r.paid??total).toFixed(2)}</span></div>${r.change>0?`<div class="line"><span>Change</span><span>${Number(r.change).toFixed(2)}</span></div>`:''}${r.due>0?`<div class="line"><span>Due</span><span>${Number(r.due).toFixed(2)}</span></div>`:''}${Number(r.pointsRedeemed||0)>0?`<div class="line"><span>Points redeemed</span><span>${Number(r.pointsRedeemed)}</span></div>`:''}${Number(r.pointsEarned||0)>0?`<div class="line"><span>Points earned</span><span>${Number(r.pointsEarned)}</span></div>`:''}${r.pointsBalance!=null?`<div class="line"><span>Points balance</span><span>${Number(r.pointsBalance)}</span></div>`:''}${s.showBarcode?`<div class="invoice-barcode">${barcodeSvg}</div>`:''}${s.showExchangePolicy?`<section class="exchange-policy"><hr><b>EXCHANGE POLICY</b><div>${esc(String(s.exchangePolicyText||'').replaceAll('{days}',String(s.exchangeDays??5))).replace(/\n/g,'<br>')}</div><b>${esc(s.exchangeNoRefundText||'NO RETURN – NO REFUND.')}</b><div>${esc(s.exchangeClosingText||'Thank you for shopping with us.')}</div></section>`:''}${s.showThankYou?`<p class="c">${esc(s.thankYou)}</p>`:''}${s.showFooter&&s.footer?`<p class="c muted">${esc(s.footer)}</p>`:''}</body></html>`);
-  w.document.close();
-  // Wait for the receipt logo (and any other images) to finish loading
-  // before opening the browser print dialog. Otherwise the preview can show
-  // the logo while the printed memo omits it.
-  const printWhenReady = async () => {
-    try {
-      if (w.document.fonts?.ready) await w.document.fonts.ready;
-      const images = Array.from(w.document.images || []);
-      await Promise.all(images.map(img => {
-        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-        if (typeof img.decode === 'function') return img.decode().catch(() => {});
-        return new Promise(resolve => {
-          img.onload = resolve;
-          img.onerror = resolve;
-        });
-      }));
-    } catch {}
-    w.focus();
-    // Give the print layout one frame to recalculate after image decoding.
-    await new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
-    w.print();
-  };
-  printWhenReady();
-}
+
+export { receipt };

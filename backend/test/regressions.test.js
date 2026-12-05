@@ -101,12 +101,14 @@ describe('ঠিক করা সমস্যা', () => {
     await s.expect(404, 'PUT', '/api/products/99999', { token: t.admin, body: { price: 1 } });
   });
   test('discount ও VAT থাকা বিলের পূর্ণ exchange-এ ঠিক দেওয়া টাকাই ফেরত মূল্য হয়', async () => {
-    const p = await s.product({ price: 100, vat_rate: 5 }), c = await s.customer();
+    const p = await s.product({ price: 100 }), c = await s.customer();
+    await s.put('/api/vat-settings', { enabled: true, rate: 5, exemptSkus: [] }, t.admin);
     const sale = await s.sell([[p, 2]], { discount: 20, customerId: c });
     assert.equal(sale.total, 189); // (200 - 20) + ৫% VAT
     const half = await s.exchange(sale, p, p, { extraPaid: 100 });
     assert.equal(half.body.returned, 94.5, JSON.stringify(half.body));
     const rest = await s.exchange(sale, p, p, { extraPaid: 100 });
     assert.equal(rest.body.returned, 94.5);
+    await s.put('/api/vat-settings', { enabled: false, rate: 5, exemptSkus: [] }, t.admin);
   });
 });

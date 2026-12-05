@@ -28,7 +28,7 @@ describe('রিপোর্ট, Excel export, demo data', () => {
   });
   test('বিস্তারিত রিপোর্ট ও তারিখের সীমা', async () => {
     const r = await s.get('/api/reports/detail', t.manager);
-    assert.deepEqual(r.byMethod, [{ method: 'cash', n: 1, total: 300 }]);
+    assert.deepEqual(r.byMethod, [{ method: 'cash', n: 1, total: 300, rounding: 0 }]);
     assert.equal(r.byCategory[0].category, 'Care');
     assert.equal(r.top[0].revenue, 300);
     assert.equal(r.sales.length, 1);

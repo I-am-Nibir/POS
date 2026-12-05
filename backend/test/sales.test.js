@@ -8,7 +8,8 @@ describe('বিক্রি, স্টক, কাস্টমার, loyalty, s
   after(() => s?.stop());
 
   test('বিক্রিতে মোট, VAT, ভাংতি ও স্টক ঠিক থাকে', async () => {
-    const a = await s.product({ price: 100, vat_rate: 5, stock: 10 }), b = await s.product({ price: 50, stock: 10 });
+    const a = await s.product({ price: 100, stock: 10 }), b = await s.product({ price: 50, stock: 10 });
+    await s.put('/api/vat-settings', { enabled: true, rate: 5, exemptSkus: [b.sku] }, t.admin);
     const r = await s.sell([[a, 2], [b, 1]], { discount: 25, paid: 300 });
     // subtotal 250, discount 25 (১০%), VAT = 200*5% * 0.9 = 9
     assert.equal(r.total, 234);
@@ -18,6 +19,7 @@ describe('বিক্রি, স্টক, কাস্টমার, loyalty, s
     assert.equal(await s.stock(b.id), 9);
     const row = await s.db(async d => await d.prepare('select * from sales where id=?').get(r.id));
     assert.deepEqual([row.subtotal, row.discount, row.vat, row.total], [250, 25, 9, 234]);
+    await s.put('/api/vat-settings', { enabled: false, rate: 5, exemptSkus: [] }, t.admin);
   });
   test('একই key দুবার পাঠালে দ্বিতীয় বিক্রি হয় না', async () => {
     const p = await s.product({ stock: 5 }), body = s.saleBody([[p, 1]]);

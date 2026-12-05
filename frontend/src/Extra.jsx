@@ -1,5 +1,6 @@
 import {__} from './i18n.js';
-import { ph, cat } from './i18n.js';
+import { ph, cat, tv, when } from './i18n.js';
+import { esc, receiptDefaults, receiptCss, receiptHeader, printDocument } from './receipt.js';
 import React, { useState, useEffect } from 'react';
 import { api } from './App.jsx';
 const box = {
@@ -19,7 +20,8 @@ const box = {
 function Form({
   fields,
   onSubmit,
-  label
+  label,
+  options = {}
 }) {
   const [f, setF] = useState({});
   const [e, setE] = useState('');
@@ -28,7 +30,7 @@ function Form({
     gap: 6,
     flexWrap: 'wrap',
     marginBottom: 8
-  }}>{fields.map(k => <input key={k} placeholder={ph(k)} value={f[k] || ''} onChange={x => setF({
+  }}>{fields.map(k => options[k] ? <select key={k} aria-label={ph(k)} value={f[k] || ''} onChange={x => setF({ ...f, [k]: x.target.value })}><option value="">{ph(k)}</option>{options[k].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select> : <input key={k} placeholder={ph(k)} aria-label={ph(k)} value={f[k] || ''} onChange={x => setF({
       ...f,
       [k]: x.target.value
     })} />)}
@@ -48,11 +50,10 @@ function Form({
 const payLabel={cash:'ক্যাশ',bkash:'বিকাশ',nagad:'নগদ (Nagad)',card:'কার্ড',exchange:'এক্সচেঞ্জে সমন্বয়'};
 function printDueReceipt(p){
   const w=window.open('','_blank','width=380,height=600');if(!w){alert(__('রসিদ খুলতে পপ-আপ অনুমতি দিন'));return}
-  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-  const row=(k,v)=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`,tk=n=>'৳'+Number(n).toFixed(2);
-  api('/receipt-settings').catch(()=>({})).then(s=>{
-    w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(p.receipt_no)}</title><style>@page{size:${s.paper==='58'?58:80}mm auto;margin:2mm}body{font:12px/1.6 Arial,sans-serif;width:${s.paper==='58'?54:76}mm;margin:0 auto}h3,p{text-align:center;margin:4px 0}div{display:flex;justify-content:space-between;gap:8px}hr{border:0;border-top:1px dashed #555}</style><h3>${esc(s.name||'Dokan POS')}</h3><p>${esc(s.address)} ${esc(s.phone)}</p><p><b>${esc(__('বাকি আদায়ের রসিদ'))}</b></p><hr>${row(__('রসিদ নম্বর'),p.receipt_no)}${row(__('তারিখ'),new Date(p.created_at.replace(' ','T')+'Z').toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}))}${row(__('কাস্টমার'),p.customer)}${row(__('ফোন'),p.phone||'—')}<hr>${row(__('আগের বাকি'),tk(p.due_before))}${row(__('জমা'),tk(p.amount))}${row(__('এখন বাকি'),tk(p.due_after))}${row(__('মাধ্যম'),__(payLabel[p.method]||p.method))}${row(__('গ্রহণকারী'),p.collected_by_name||'—')}<hr>`);
-    w.document.close();w.focus();w.print();
+  const row=(k,v)=>`<div class="line"><span>${esc(k)}</span><b>${esc(v)}</b></div>`,tk=n=>'৳'+Number(n).toFixed(2);
+  api('/receipt-settings').catch(()=>({})).then(saved=>{
+    const s={...receiptDefaults,...saved};
+    printDocument(w,`<!doctype html><meta charset="utf-8"><title>${esc(p.receipt_no)}</title><style>${receiptCss(s)}</style><body>${receiptHeader(s)}<p class="c"><b>${esc(__('বাকি আদায়ের রসিদ'))}</b></p><hr>${row(__('রসিদ নম্বর'),p.receipt_no)}${row(__('তারিখ'),new Date(p.created_at.replace(' ','T')+'Z').toLocaleString('en-GB',{timeZone:'Asia/Dhaka'}))}${row(__('কাস্টমার'),p.customer)}${row(__('ফোন'),p.phone||'—')}<hr>${row(__('আগের বাকি'),tk(p.due_before))}${row(__('জমা'),tk(p.amount))}${row(__('এখন বাকি'),tk(p.due_after))}${row(__('মাধ্যম'),__(payLabel[p.method]||p.method))}${row(__('গ্রহণকারী'),p.collected_by_name||'—')}<hr>`,s.paper);
   });
 }
 
@@ -79,27 +80,27 @@ export function Customers() {
     if(expandedCustomer?.id===customer.id && ledgerTab===tab){setExpandedCustomer(null);setLedgerData(null);return}
     setExpandedCustomer(customer);setLedgerTab(tab);setLedgerData(null);setLedgerError('');setLedgerLoading(true);
     try{const data=await api(`/customers/${customer.id}/${tab==='credit'?'credit':'points'}-ledger`);setLedgerData(data)}
-    catch(e){setLedgerError(e.message||'Could not load ledger')}
+    catch(e){setLedgerError(e.message)}
     finally{setLedgerLoading(false)}
   };
   const money=n=>'৳'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
   const ledgerPanel=(customer)=><tr key={`ledger-${customer.id}`}><td colSpan="5" style={{padding:'10px 12px',background:'var(--panel, #f8fafc)'}}>
-    <div style={{border:'1px solid var(--border, #d1d5db)',borderRadius:9,padding:12}}>
+    <div className="ledger" style={{border:'1px solid var(--border, #d1d5db)',borderRadius:9,padding:12}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-        <b>{customer.name} · Customer Ledger</b>
-        <button onClick={()=>{setExpandedCustomer(null);setLedgerData(null)}}>Collapse ×</button>
+        <b>{customer.name} · {__('কাস্টমারের খতিয়ান')}</b>
+        <button onClick={()=>{setExpandedCustomer(null);setLedgerData(null)}}>{__('বন্ধ')} ×</button>
       </div>
       <div style={{display:'flex',gap:8,margin:'10px 0'}}>
-        <button style={{...b,opacity:ledgerTab==='credit'?1:.65}} onClick={()=>showLedger(customer,'credit')}>Credit Ledger</button>
-        <button style={{...b,opacity:ledgerTab==='points'?1:.65}} onClick={()=>showLedger(customer,'points')}>Points Ledger</button>
+        <button style={{...b,opacity:ledgerTab==='credit'?1:.65}} onClick={()=>showLedger(customer,'credit')}>{__('ক্রেডিট খতিয়ান')}</button>
+        <button style={{...b,opacity:ledgerTab==='points'?1:.65}} onClick={()=>showLedger(customer,'points')}>{__('পয়েন্ট খতিয়ান')}</button>
       </div>
-      {ledgerLoading?<p>Loading ledger…</p>:ledgerError?<p style={{color:'#b91c1c'}}>{ledgerError}</p>:ledgerData&&<>
-        <p style={{margin:'6px 0 10px'}}><b>Current {ledgerTab==='credit'?'credit balance':'points balance'}:</b> {ledgerTab==='credit'?money(ledgerData.balance):`${ledgerData.balance||0} points`}</p>
+      {ledgerLoading?<p>{__('লোড হচ্ছে...')}</p>:ledgerError?<p style={{color:'#b91c1c'}}>{ledgerError}</p>:ledgerData&&<>
+        <p style={{margin:'6px 0 10px'}}><b>{__('বর্তমান ব্যালেন্স')}:</b> {ledgerTab==='credit'?money(ledgerData.balance):`${ledgerData.balance||0} ${__('পয়েন্ট')}`}</p>
         <div style={{overflowX:'auto'}}>
-          {ledgerTab==='credit'?<table width="100%"><thead><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Reference</th><th align="right">Amount</th><th align="right">Balance after</th><th align="left">Description</th></tr></thead><tbody>
-            {ledgerData.entries?.length?ledgerData.entries.map(x=><tr key={x.id}><td>{x.created_at}</td><td>{x.kind}</td><td>{x.code||x.source_id||'—'}</td><td align="right">{money(x.amount)}</td><td align="right">{money(x.balance_after)}</td><td>{x.description||'—'}</td></tr>):<tr><td colSpan="6">No credit ledger entries yet.</td></tr>}
-          </tbody></table>:<table width="100%"><thead><tr><th align="left">Date</th><th align="left">Type</th><th align="right">Points</th><th align="right">Balance after</th><th align="left">Description</th></tr></thead><tbody>
-            {ledgerData.entries?.length?ledgerData.entries.map(x=><tr key={x.id}><td>{x.created_at}</td><td>{x.kind}</td><td align="right">{['redeem','exchange_reverse'].includes(x.kind)?'-':''}{x.points}</td><td align="right">{x.balance_after}</td><td>{x.description||'—'}</td></tr>):<tr><td colSpan="5">No points ledger entries yet.</td></tr>}
+          {ledgerTab==='credit'?<table width="100%"><thead><tr>{['তারিখ','ধরন','রেফারেন্স','টাকা','পরে ব্যালেন্স','বিবরণ'].map(h=><th key={h}>{__(h)}</th>)}</tr></thead><tbody>
+            {ledgerData.entries?.length?ledgerData.entries.map(x=><tr key={x.id}><td>{when(x.created_at)}</td><td>{tv(x.kind)}</td><td>{x.code||x.source_id||'—'}</td><td align="right">{money(x.amount)}</td><td align="right">{money(x.balance_after)}</td><td>{x.description||'—'}</td></tr>):<tr><td colSpan="6">{__('তথ্য নেই')}</td></tr>}
+          </tbody></table>:<table width="100%"><thead><tr>{['তারিখ','ধরন','পয়েন্ট','পরে ব্যালেন্স','বিবরণ'].map(h=><th key={h}>{__(h)}</th>)}</tr></thead><tbody>
+            {ledgerData.entries?.length?ledgerData.entries.map(x=><tr key={x.id}><td>{when(x.created_at)}</td><td>{tv(x.kind)}</td><td align="right">{['redeem','exchange_reverse'].includes(x.kind)?'-':''}{x.points}</td><td align="right">{x.balance_after}</td><td>{x.description||'—'}</td></tr>):<tr><td colSpan="5">{__('তথ্য নেই')}</td></tr>}
           </tbody></table>}
         </div>
       </>}
@@ -111,7 +112,7 @@ export function Customers() {
     <div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th align="left">{__('নাম')}</th><th>{__('ফোন')}</th><th>{__('বাকি')}</th><th>{__('পয়েন্ট')}</th><th></th></tr></thead><tbody>
       {l.map(c=><React.Fragment key={c.id}>
         <tr><td>{c.name}</td><td>{c.phone}</td><td>{money(c.due)}</td><td>{c.points||0}</td><td style={{whiteSpace:'nowrap'}}>
-          {me.role!=='cashier'&&<button onClick={()=>showLedger(c,'credit')}>{expandedCustomer?.id===c.id?'Hide Ledger':'View Ledger'}</button>}
+          {me.role!=='cashier'&&<button onClick={()=>showLedger(c,'credit')}>{expandedCustomer?.id===c.id?__('খতিয়ান বন্ধ'):__('খতিয়ান')}</button>}
           {c.due>0&&<button onClick={()=>{setLastPayment(null);setPay({id:c.id,amount:'',method:'cash'})}}>{__('বাকি আদায়')}</button>}
         </td></tr>
         {pay?.id===c.id&&<tr><td colSpan="5"><div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:8}}>
@@ -140,6 +141,7 @@ export function Stock() {
   useEffect(() => {
     load();
   }, []);
+  const supOpts = sup.map(s => [s.id, s.name]), prOpts = pr.map(p => [p.id, `${p.name} ${p.size || ''} ${p.color || ''} (${__('স্টক ')}${p.stock})`]);
   return <div><div style={box}><b>{__("সাইজ × কালার ভ্যারিয়েন্ট একসাথে")}</b><Form label={__("তৈরি")} fields={['name', 'baseSku', 'price', 'cost', 'sizes (M,L,XL)', 'colors (Red,Blue)', 'stock']} onSubmit={async f => {
         const r = await api('/products/matrix', {
           method: 'POST',
@@ -182,7 +184,7 @@ export function Stock() {
             }
           }
         }}>{__("পরিশোধ")}</button>}</div>)}</div>
-  <div style={box}><b>{__("মাল কেনা (পারচেজ)")}</b><Form label={__("স্টক যোগ")} fields={['supplierId', 'productId', 'qty', 'cost', 'paid']} onSubmit={async f => {
+  <div style={box}><b>{__("মাল কেনা (পারচেজ)")}</b><Form label={__("স্টক যোগ")} options={{ supplierId: supOpts, productId: prOpts }} fields={['supplierId', 'productId', 'qty', 'cost', 'paid']} onSubmit={async f => {
         await api('/purchases', {
           method: 'POST',
           body: {
@@ -197,8 +199,8 @@ export function Stock() {
         });
         load();
       }} />
-   <small>{__("সাপ্লায়ার ও পণ্যের আইডি নিচের তালিকায় দেখুন")}</small></div>
-  <div style={box}><b>{__("স্টক সমন্বয় (ড্যামেজ/গণনা)")}</b><Form label={__("সমন্বয়")} fields={['productId', 'delta (+/-)', 'reason']} onSubmit={async f => {
+   </div>
+  <div style={box}><b>{__("স্টক সমন্বয় (ড্যামেজ/গণনা)")}</b><Form label={__("সমন্বয়")} options={{ productId: prOpts }} fields={['productId', 'delta (+/-)', 'reason']} onSubmit={async f => {
         await api(`/products/${+f.productId}/adjust`, {
           method: 'POST',
           body: {
@@ -208,19 +210,10 @@ export function Stock() {
         });
         load();
       }} /></div>
-  <table width="100%"><tbody>{pr.map(p => <tr key={p.id}><td>#{p.id}</td><td>{p.name} {p.size} {p.color}</td><td>{__("স্টক ")}{p.stock}</td></tr>)}</tbody></table>
-  <small>{__("সাপ্লায়ার আইডি: ")}{sup.map(s => `${s.name}=#${s.id}`).join(', ')}</small></div>;
+  <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('স্টক ')}</th></tr></thead><tbody>{pr.map(p => <tr key={p.id}><td>{p.name} {p.size} {p.color}</td><td>{p.stock}</td></tr>)}</tbody></table></div></div>;
 }
-const tk = n => __("৳") + Number(n).toLocaleString('en-IN');
+const tk = n => (n < 0 ? '−' : '') + __("৳") + Math.abs(Number(n)).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
 const dh = o => new Date(Date.now() + 6 * 3600e3 + o * 864e5).toISOString().slice(0, 10);
-function ReturnByInvoice({onDone}) {
- const [invoice,setInvoice]=useState(''),[sale,setSale]=useState(null),[lines,setLines]=useState([]),[qty,setQty]=useState({}),[busy,setBusy]=useState(false),[camera,setCamera]=useState(false),[video,setVideo]=useState(null);
- const find=async(code=invoice)=>{const value=String(code||'').trim();if(!value)return alert('Enter or scan an invoice barcode');try{const d=await api(`/sales/by-invoice/${encodeURIComponent(value)}/receipt`);setSale(d.sale);setLines(d.lines);setQty({});setInvoice(d.sale.invoice)}catch(e){setSale(null);setLines([]);alert(e.message)}};
- useEffect(()=>{if(!camera)return;let stream,stop=false;const run=async()=>{try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});if(video){video.srcObject=stream;await video.play();const detector=new BarcodeDetector({formats:['code_128','qr_code','ean_13','ean_8','code_39']});const tick=async()=>{if(stop)return;try{const found=await detector.detect(video);if(found[0]){setInvoice(found[0].rawValue);setCamera(false);find(found[0].rawValue);return}}catch{}setTimeout(tick,300)};tick()}}catch{alert('Camera scanning needs HTTPS and a supported browser');setCamera(false)}};run();return()=>{stop=true;stream?.getTracks().forEach(t=>t.stop())}},[camera,video]);
- const submit=async()=>{if(!sale)return;const items=lines.filter(x=>Number(qty[x.p.id]||0)>0).map(x=>({id:x.p.id,qty:Number(qty[x.p.id])}));if(!items.length)return alert('Choose return quantities');setBusy(true);try{const r=await api(`/sales/${sale.id}/return`,{method:'POST',body:{items}});alert(`Refund amount: ৳${r.refund}`);setSale(null);setLines([]);setInvoice('');onDone?.()}catch(e){alert(e.message)}finally{setBusy(false)}};
- return <div style={box}><b>Return / Refund by Invoice</b><div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'10px 0'}}><input placeholder="Invoice number / scan barcode" value={invoice} onChange={e=>setInvoice(e.target.value)} onKeyDown={e=>e.key==='Enter'&&find()}/><button style={b} onClick={()=>find()}>Find invoice</button><button style={b} onClick={()=>setCamera(x=>!x)}>📷 Scan</button></div>{camera&&<video ref={setVideo} muted playsInline style={{width:'100%',maxWidth:320}}/>}{sale&&<><p><b>{sale.invoice}</b> · {sale.created_at} · {sale.status} · {tk(sale.total)}</p><div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th>Product</th><th>Sold</th><th>Return Qty</th></tr></thead><tbody>{lines.map(x=><tr key={x.p.id}><td>{x.p.name}</td><td>{x.qty}</td><td><input type="number" min="0" max={x.qty} value={qty[x.p.id]||''} onChange={e=>setQty(v=>({...v,[x.p.id]:Math.min(x.qty,Math.max(0,Number(e.target.value)||0))}))} style={{width:75}}/></td></tr>)}</tbody></table></div><button style={b} disabled={busy} onClick={submit}>{busy?'Processing…':'Process Return / Refund'}</button></>}</div>
-}
-
 export function Finance() {
   const role = JSON.parse(sessionStorage.getItem('u')).role;
   const [g, setG] = useState('day');
@@ -279,7 +272,7 @@ export function Finance() {
       gap: 10,
       flexWrap: 'wrap',
       marginBottom: 12
-    }}>{card(__("বিক্রি"), T('revenue'), '#111')}{card(__("পণ্যের খরচ"), T('cogs'), '#b45309')}{card(__("অন্যান্য খরচ"), T('expenses'), '#b45309')}{card(T('profit') >= 0 ? __("নিট লাভ") : __("নিট ক্ষতি"), Math.abs(T('profit')), T('profit') >= 0 ? '#15803d' : '#b91c1c')}</div>
+    }}>{card(__("বিক্রি"), T('revenue'), 'inherit')}{card(__("পণ্যের খরচ"), T('cogs'), 'var(--warn)')}{card(__("অন্যান্য খরচ"), T('expenses'), 'var(--warn)')}{card(T('profit') >= 0 ? __("নিট লাভ") : __("নিট ক্ষতি"), Math.abs(T('profit')), T('profit') >= 0 ? 'var(--good)' : 'var(--bad)')}</div>
   {rows.length > 0 && <div style={{
       ...box,
       overflowX: 'auto'
@@ -287,15 +280,13 @@ export function Finance() {
           const h = Math.abs(r.profit) / mx * 60;
           return <g key={r.period}>
    <rect x={i * 34 + 6} y={r.profit >= 0 ? 70 - h : 70} width="22" height={h || 1} fill={r.profit >= 0 ? '#16a34a' : '#dc2626'}><title>{r.period}: {tk(r.profit)}</title></rect>
-   <text x={i * 34 + 17} y="145" fontSize="9" textAnchor="middle">{r.period.slice(g === 'day' ? 8 : 5)}</text></g>;
+   <text x={i * 34 + 17} y="145" fontSize="9" textAnchor="middle" fill="currentColor">{r.period.slice(g === 'day' ? 8 : 5)}</text></g>;
         })}<line x1="0" x2="100%" y1="70" y2="70" stroke="#999" /></svg></div>}
-  <table width="100%" style={{
-      marginBottom: 16
-    }}><thead><tr><th align="left">{g === 'day' ? __("তারিখ") : __("মাস")}</th><th align="right">{__("বিক্রি")}</th><th align="right">{__("পণ্য ফেরত")}</th><th align="right">{__("পণ্যের খরচ")}</th><th align="right">{__("খরচ")}</th><th align="right">{__("লাভ/ক্ষতি")}</th></tr></thead><tbody>
+  <div className="scroll" style={{ marginBottom: 16 }}><table width="100%"><thead><tr><th align="left">{g === 'day' ? __("তারিখ") : __("মাস")}</th><th align="right">{__("বিক্রি")}</th><th align="right">{__("পণ্য ফেরত")}</th><th align="right">{__("পণ্যের খরচ")}</th><th align="right">{__("খরচ")}</th><th align="right">{__("লাভ/ক্ষতি")}</th></tr></thead><tbody>
    {[...rows].reverse().map(r => <tr key={r.period}><td>{r.period}</td><td align="right">{tk(r.revenue)}</td><td align="right">{tk(r.returns)}</td><td align="right">{tk(r.cogs)}</td><td align="right">{tk(r.expenses)}</td><td align="right" style={{
-            color: r.profit >= 0 ? '#15803d' : '#b91c1c',
+            color: r.profit >= 0 ? 'var(--good)' : 'var(--bad)',
             fontWeight: 600
-          }}>{tk(r.profit)}</td></tr>)}</tbody></table>
+          }}>{tk(r.profit)}</td></tr>)}</tbody></table></div>
   <div style={box}><b>{__("দৈনিক খরচ যোগ")}</b><div style={{
         display: 'flex',
         gap: 6,

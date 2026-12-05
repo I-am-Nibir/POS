@@ -1,4 +1,27 @@
-import {useEffect,useState} from 'react';
-import {api} from './App.jsx';
-const defaults={enabled:true,earnAmount:100,earnPoints:1,redeemValue:1,minRedeemPoints:10,maxRedeemPoints:500};
-export default function LoyaltySettings(){const [s,S]=useState(defaults),[busy,B]=useState(false),[msg,M]=useState('');useEffect(()=>{api('/loyalty-settings').then(x=>S({...defaults,...x})).catch(e=>M(e.message))},[]);const set=(k,v)=>S(x=>({...x,[k]:v}));const save=async()=>{B(true);M('');try{const x=await api('/loyalty-settings',{method:'PUT',body:s});S(x);M('Loyalty settings saved.')}catch(e){M(e.message)}finally{B(false)}};return <section style={{maxWidth:720,display:'grid',gap:14}}><div className="card"><h3>Loyalty / Reward Points</h3><label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={!!s.enabled} onChange={e=>set('enabled',e.target.checked)}/> Enable reward points</label><p>Points are earned on the discounted merchandise subtotal, before VAT. Redeemed points do not earn new points. Walk-in sales do not earn points.</p><label style={{display:'block',margin:'10px 0'}}>Spend required to earn points (৳)<input type="number" min="0.01" step="0.01" value={s.earnAmount} onChange={e=>set('earnAmount',Number(e.target.value))}/></label><label style={{display:'block',margin:'10px 0'}}>Points earned for that spend<input type="number" min="1" step="1" value={s.earnPoints} onChange={e=>set('earnPoints',Number(e.target.value))}/></label><hr/><label style={{display:'block',margin:'10px 0'}}>Redemption value per point (৳)<input type="number" min="0.01" step="0.01" value={s.redeemValue} onChange={e=>set('redeemValue',Number(e.target.value))}/></label><label style={{display:'block',margin:'10px 0'}}>Minimum points per redemption<input type="number" min="1" step="1" value={s.minRedeemPoints} onChange={e=>set('minRedeemPoints',Number(e.target.value))}/></label><label style={{display:'block',margin:'10px 0'}}>Maximum points per sale<input type="number" min="1" step="1" value={s.maxRedeemPoints} onChange={e=>set('maxRedeemPoints',Number(e.target.value))}/></label><button className="b-pay" disabled={busy} onClick={save}>{busy?'Saving…':'Save loyalty settings'}</button>{msg&&<p>{msg}</p>}</div><div className="card"><b>Current rule preview</b><p>Every ৳{s.earnAmount||0} spent earns {s.earnPoints||0} point(s). Each point is worth ৳{s.redeemValue||0} at checkout.</p><p>Minimum redemption: {s.minRedeemPoints}; maximum per sale: {s.maxRedeemPoints} points.</p></div></section>}
+// Reward point-এর নিয়ম (শুধু admin)
+import { useEffect, useState } from 'react';
+import { api } from './App.jsx';
+import { __ } from './i18n.js';
+const defaults = { enabled: true, earnAmount: 100, earnPoints: 1, redeemValue: 1, minRedeemPoints: 10, maxRedeemPoints: 500 };
+
+export default function LoyaltySettings() {
+  const [s, setS] = useState(defaults), [busy, setBusy] = useState(false), [msg, setMsg] = useState(null);
+  useEffect(() => { api('/loyalty-settings').then(x => setS({ ...defaults, ...x })).catch(e => setMsg({ t: e.message, bad: true })); }, []);
+  const set = (k, v) => { setS(x => ({ ...x, [k]: v })); setMsg(null); };
+  const save = async e => {
+    e.preventDefault(); setBusy(true);
+    try { setS(await api('/loyalty-settings', { method: 'PUT', body: s })); setMsg({ t: __('সেভ হয়েছে') }); }
+    catch (x) { setMsg({ t: x.message, bad: true }); }
+    setBusy(false);
+  };
+  const num = (k, label, step = '1') => <label>{__(label)}<input type="number" required min={step} step={step} value={s[k]} onChange={e => set(k, e.target.value === '' ? '' : Number(e.target.value))} /></label>;
+  return <form className="form-card" onSubmit={save}>
+    <label className="check"><input type="checkbox" checked={!!s.enabled} onChange={e => set('enabled', e.target.checked)} />{__('রিওয়ার্ড পয়েন্ট চালু')}</label>
+    <p className="mut">{__('ডিসকাউন্ট বাদ দেওয়ার পর পণ্যের দামে (ভ্যাট ছাড়া) পয়েন্ট জমে। খুচরা ক্রেতা পয়েন্ট পায় না।')}</p>
+    {num('earnAmount', 'কত টাকার কেনায় পয়েন্ট জমবে (৳)', '0.01')}{num('earnPoints', 'ওই টাকায় কত পয়েন্ট')}
+    {num('redeemValue', 'প্রতি পয়েন্ট-এর মূল্য (৳)', '0.01')}{num('minRedeemPoints', 'কমপক্ষে কত পয়েন্ট ভাঙানো যাবে')}{num('maxRedeemPoints', 'এক বিলে সর্বোচ্চ কত পয়েন্ট')}
+    <div className="note">{__('প্রতি ৳{0} কেনায় {1} পয়েন্ট। প্রতি পয়েন্ট ৳{2}।', [s.earnAmount || 0, s.earnPoints || 0, s.redeemValue || 0])}</div>
+    <button className="primary" disabled={busy}>{__('সেভ')}</button>
+    {msg && <p role="status" className={msg.bad ? 'suberr' : 'subok'}>{msg.t}</p>}
+  </form>;
+}

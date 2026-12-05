@@ -5,8 +5,11 @@ import { api, receipt } from './App.jsx';
 import { CameraScan } from './Extra2.jsx';
 import { isNet, qget, qadd, syncQueue, cacheGet, cacheSet, subExpired } from './offline.js';
 import { shopKey } from './store.js';
+import { roundingFor, roundingDefaults } from './rounding.js';
+import { vatRate, vatDefaults } from './vat.js';
 const r2 = n => Math.round(n * 100) / 100,
   tk = n => __("৳") + Number(n || 0).toLocaleString('en-IN');
+const signed = n => (n > 0 ? '+' : '−') + __('৳') + Math.abs(n).toFixed(2);
 const beep = ok => {
   try {
     const c = new AudioContext(),
@@ -35,6 +38,15 @@ export default function Sell() {
     [cust, setCust] = useState('');
   const [loyaltyCfg, setLoyaltyCfg] = useState({enabled:true,earnAmount:100,earnPoints:1,redeemValue:1,minRedeemPoints:10,maxRedeemPoints:500}),
     [redeemPoints, setRedeemPoints] = useState(0);
+  // অফলাইনেও একই নিয়ম থাকে
+  const [roundRule, setRoundRule] = useState(() => { try { return JSON.parse(localStorage.getItem(shopKey('rounding'))) || roundingDefaults; } catch { return roundingDefaults; } });
+  const [vatRule, setVatRule] = useState(() => { try { return JSON.parse(localStorage.getItem(shopKey('vat'))) || vatDefaults; } catch { return vatDefaults; } });
+  const loadRules = () => {
+    const keep = (key, set) => r => { set(r); try { localStorage.setItem(shopKey(key), JSON.stringify(r)); } catch {} };
+    api('/rounding-settings').then(keep('rounding', setRoundRule)).catch(() => {});
+    api('/vat-settings').then(({ enabled, rate, exempt }) => keep('vat', setVatRule)({ enabled, rate, exempt })).catch(() => {});
+  };
+  useEffect(() => { loadRules(); }, []);
   const [disc, setDisc] = useState(0),
     [discMode, setDiscMode] = useState('amt'),
     [discIn, setDiscIn] = useState(''),
@@ -113,6 +125,7 @@ export default function Sell() {
     p: items.find(i => i.id == id),
     qty
   })).filter(l => l.p);
+  useEffect(() => { if (payOpen && navigator.onLine) loadRules(); }, [payOpen]);
   const sub = lines.reduce((a, l) => a + l.p.price * l.qty, 0),
     selectedCustomer = cs.find(c => String(c.id) === String(cust)),
     currentPoints = Number(selectedCustomer?.points || 0),
@@ -121,8 +134,10 @@ export default function Sell() {
     f = sub ? base / sub : 0;
   const capDisc = () => isCashier ? sub * 0.10 : sub;
   const manualCap = Math.max(0, capDisc() - cd);
-  const vat = lines.reduce((a, l) => a + r2(l.p.price * l.qty * l.p.vat_rate / 100 * f), 0),
-    total = r2(base + vat),
+  const vat = lines.reduce((a, l) => a + r2(l.p.price * l.qty * vatRate(vatRule, l.p.id) / 100 * f), 0),
+    exact = r2(base + vat),
+    roundBy = roundingFor(exact, roundRule, method),
+    total = r2(exact + roundBy),
     estimatedEarnedPoints = loyaltyCfg.enabled && selectedCustomer ? Math.floor(base / Math.max(1, Number(loyaltyCfg.earnAmount)||100)) * (Number(loyaltyCfg.earnPoints)||1) : 0,
     giftUse = Math.min(gift, total),
     creditUse = Math.min(creditBalance || voucherBalance, total - giftUse),
@@ -271,11 +286,11 @@ export default function Sell() {
     });
     if (method === 'due' && !navigator.onLine) return setMsg({t: __('বাকি বিক্রির জন্য ইন্টারনেট সংযোগ প্রয়োজন'), err: 1});
     const dFinal = Math.max(0, Math.min(+disc || 0, manualCap));
-    if ((creditApplied || voucherApplied) && (dFinal > 0 || cd > 0 || gApplied || redeemPoints > 0)) return setMsg({t: __('Store credit or voucher cannot be combined with discounts, coupons or gift cards'), err: 1});
-    if (redeemPoints > 0 && !cust) return setMsg({t: __('Select a registered customer to redeem loyalty points'), err: 1});
-    if (!navigator.onLine && redeemPoints > 0) return setMsg({t: __('Loyalty point redemption requires an internet connection'), err: 1});
-    if (redeemPoints > currentPoints || redeemPoints > Number(loyaltyCfg.maxRedeemPoints || 0) || (redeemPoints > 0 && redeemPoints < Number(loyaltyCfg.minRedeemPoints || 0))) return setMsg({t: __('Invalid loyalty points amount'), err: 1});
-    if (creditApplied && voucherApplied) return setMsg({t: __('Use either store credit or one voucher per sale'), err: 1});
+    if ((creditApplied || voucherApplied) && (dFinal > 0 || cd > 0 || gApplied || redeemPoints > 0)) return setMsg({t: __('স্টোর ক্রেডিট বা ভাউচারের সাথে ডিসকাউন্ট, কুপন বা গিফট কার্ড একসাথে চলবে না'), err: 1});
+    if (redeemPoints > 0 && !cust) return setMsg({t: __('পয়েন্ট ভাঙাতে নিবন্ধিত কাস্টমার বাছুন'), err: 1});
+    if (!navigator.onLine && redeemPoints > 0) return setMsg({t: __('পয়েন্ট ভাঙাতে ইন্টারনেট সংযোগ লাগবে'), err: 1});
+    if (redeemPoints > currentPoints || redeemPoints > Number(loyaltyCfg.maxRedeemPoints || 0) || (redeemPoints > 0 && redeemPoints < Number(loyaltyCfg.minRedeemPoints || 0))) return setMsg({t: __('পয়েন্টের সংখ্যা ঠিক নেই'), err: 1});
+    if (creditApplied && voucherApplied) return setMsg({t: __('এক বিলে স্টোর ক্রেডিট বা একটি ভাউচার, যেকোনো একটি'), err: 1});
     if (short) return setMsg({
       t: tender === '' ? __('ক্রেতার দেওয়া টাকার পরিমাণ লিখুন') : __('ক্রেতার দেওয়া টাকা কম'),
       err: 1
@@ -309,13 +324,14 @@ export default function Sell() {
       total,
       vat,
       disc: dFinal + cd + loyaltyDiscount,
+      rounding: roundBy,
       paid,
       method,
       customerName: cname, customerId: cust ? Number(cust) : null, pointsRedeemed: Number(redeemPoints)||0, loyaltyDiscount
     };
     const finish = async (r, off) => {
       const L = {
-        r: {...r, customer: snap.customerName, pointsRedeemed: r.pointsRedeemed ?? snap.pointsRedeemed, pointsEarned: r.pointsEarned ?? 0, pointsBalance: r.pointsBalance ?? (snap.customerId ? currentPoints : null)},
+        r: {...r, rounding: r.rounding ?? snap.rounding, customer: snap.customerName, pointsRedeemed: r.pointsRedeemed ?? snap.pointsRedeemed, pointsEarned: r.pointsEarned ?? 0, pointsBalance: r.pointsBalance ?? (snap.customerId ? currentPoints : null)},
         ...snap,
         off
       };
@@ -327,7 +343,7 @@ export default function Sell() {
       });
       beep(1);
       try {
-        if(receiptCfg.printMode==='auto') receipt({...r,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
+        if(receiptCfg.printMode==='auto') receipt({...r,rounding:r.rounding??snap.rounding,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
       } catch (e) { console.warn('Receipt print failed',e); }
       clear();
     };
@@ -349,6 +365,8 @@ export default function Sell() {
         });else {
           qadd({
             ...body,
+            roundRule,
+            vatRule,
             at: new Date().toISOString()
           });
           setPend(qget().length);
@@ -442,11 +460,11 @@ export default function Sell() {
   };
   const applyStoreCredit = async () => {
     try {
-      if (!cust) throw new Error('Select the linked customer account first');
+      if (!cust) throw new Error(__('আগে কাস্টমার বাছুন'));
       const c = await api('/credit/check/' + encodeURIComponent(creditCode.trim()) + '?customerId=' + encodeURIComponent(cust));
       setCreditApplied(c.code); setCreditBalance(Number(c.balance)||0);
       setVoucherApplied(''); setVoucherBalance(0);
-      setMsg({t:`Store credit applied: ${tk(c.balance)}`});
+      setMsg({t:__('স্টোর ক্রেডিট যোগ হয়েছে: {0}', [tk(c.balance)])});
     } catch(e) { setMsg({t:e.message,err:1}); setCreditApplied(''); setCreditBalance(0); }
   };
   const applyVoucher = async () => {
@@ -454,7 +472,7 @@ export default function Sell() {
       const v = await api('/voucher/check/' + encodeURIComponent(voucherCode.trim()) + '?customerId=' + encodeURIComponent(cust||0));
       setVoucherApplied(v.code); setVoucherBalance(Number(v.balance)||0);
       setCreditApplied(''); setCreditBalance(0);
-      setMsg({t:`Voucher applied: ${tk(v.balance)} (one-time use)`});
+      setMsg({t:__('ভাউচার যোগ হয়েছে: {0} (একবারই ব্যবহার হবে)', [tk(v.balance)])});
     } catch(e) { setMsg({t:e.message,err:1}); setVoucherApplied(''); setVoucherBalance(0); }
   };
   const quick = [...new Set([due, Math.ceil(due / 100) * 100, Math.ceil(due / 500) * 500, Math.ceil(due / 1000) * 1000, 2000, 5000].filter(x => x >= due && x > 0))].slice(0, 5);
@@ -490,21 +508,22 @@ export default function Sell() {
    <div className="cartbox">
     <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
      <button title={__("নতুন কাস্টমার")} onClick={addCust}>＋</button>{last && <button onClick={() => receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg)}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button><button onClick={() => shift('open')}>{__("শিফট খুলুন")}</button><button onClick={() => shift('close')}>{__("শিফট বন্ধ")}</button></div>
-    {loyaltyCfg.enabled && <div className="card" style={{margin:'8px 0',padding:10,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><b>Reward Points</b>{cust ? <><span>Available: {currentPoints}</span><label>Redeem points <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0))) } style={{width:90}} /></label><span>Value: {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)} disabled={!redeemPoints}>Clear</button><small>Min {loyaltyCfg.minRedeemPoints}, max {loyaltyCfg.maxRedeemPoints} points per sale</small></> : <span>Select a registered customer to use points</span>}<span style={{marginLeft:'auto'}}>Estimated earn: {estimatedEarnedPoints} pts</span></div>}
+    {loyaltyCfg.enabled && <div className="loyalty"><b>{__('রিওয়ার্ড পয়েন্ট')}</b>{cust ? <><span>{__('আছে')}: <b>{currentPoints}</b></span><label>{__('ভাঙাবেন')} <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>{redeemPoints>0 && <><span>= {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)}>{__('মুছুন')}</button></>}<small>{__('এক বিলে {0} থেকে {1} পয়েন্ট', [loyaltyCfg.minRedeemPoints, loyaltyCfg.maxRedeemPoints])}</small><small className="earn">{__('এই বিলে জমবে: {0}', [estimatedEarnedPoints])}</small></> : <small>{__('পয়েন্ট ব্যবহার করতে কাস্টমার বাছুন')}</small>}</div>}
     {msg && <div className={'msg' + (msg.err ? ' err' : '')} onClick={() => setMsg(null)}>{msg.t}{msg.undo && <button onClick={e => { e.stopPropagation(); undoVoid(msg.undo); }}>{__('ফিরিয়ে আনুন')}</button>}{msg.change != null && <div className="chg">{__("ফেরত দিন: ")}{tk(msg.change)}{msg.due > 0 && __(" · বাকি {0}", [tk(msg.due)])}</div>}{last && !msg.err && msg.change != null && <button onClick={e => {
             e.stopPropagation();
             receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg);
           }}>{__("🖨 রসিদ প্রিন্ট")}</button>}</div>}
     <div className="th"><div>{__("পণ্য")}</div><div>{__("পরিমাণ")}</div><div>{__("মোট")}</div></div>
     <div className="rows">{!lines.length && <p className="empty">{__("কার্ট খালি — পণ্য স্ক্যান করুন বা ট্যাপ করুন")}</p>}
-     {lines.map(l => <div key={l.p.id} className="row"><div><b>{l.p.name}</b> <small>{l.p.size} {l.p.color} · VAT {Number(l.p.vat_rate || 0)}%</small><div className="lnk"><a className="rm" onClick={() => setQty(l.p, 0)}>{__("মুছুন")}</a><span>{tk(l.p.price)}</span></div></div>
+     {lines.map(l => <div key={l.p.id} className="row"><div><b>{l.p.name}</b> <small>{l.p.size} {l.p.color}{vatRule.enabled && <> · {vatRate(vatRule, l.p.id) ? `${__('ভ্যাট')} ${vatRate(vatRule, l.p.id)}%` : __('ভ্যাট নেই')}</>}</small><div className="lnk"><a className="rm" onClick={() => setQty(l.p, 0)}>{__("মুছুন")}</a><span>{tk(l.p.price)}</span></div></div>
       <div className="qty"><button onClick={() => setQty(l.p, l.qty - 1)}>−</button><input aria-label={__('পরিমাণ')} type="number" min="1" max={l.p.stock} value={qtyDraft[l.p.id] ?? l.qty} onChange={e => setQtyDraft(d => ({...d,[l.p.id]:e.target.value}))} onBlur={() => { if (qtyDraft[l.p.id] !== undefined) { setQty(l.p, Number(qtyDraft[l.p.id]) || l.qty); setQtyDraft(d => { const n={...d}; delete n[l.p.id]; return n; }); } }} /><button onClick={() => setQty(l.p, l.qty + 1)}>＋</button></div><div className="tot">{tk(l.p.price * l.qty)}</div></div>)}</div>
     <table className="sumt"><tbody>
      <tr><td>{__("কাস্টমার: ")}<b>{cname}</b></td><td>{__("সাব-টোটাল")}</td><td className="r">{tk(sub)}</td></tr>
      <tr><td>{__("কুপন: ")}<b>{applied || '—'}</b>{cd > 0 && ` (−${tk(cd)})`}</td><td><a className="dl" onClick={openDiscount}>{__("ডিসকাউন্ট")}</a></td><td className="r">{tk(disc + cd)}</td></tr>
-     <tr><td>{__("গিফট কার্ড: ")}<b>{gApplied || '—'}</b></td><td>{__("ভ্যাট")}</td><td className="r">{tk(vat)}</td></tr>
-     {redeemPoints>0&&<tr><td>Points redeemed: <b>{redeemPoints}</b></td><td>Reward discount</td><td className="r">{tk(loyaltyDiscount)}</td></tr>}
-     <tr><td>Store Credit / Voucher: <b>{creditApplied || voucherApplied || '—'}</b></td><td>Credit Used</td><td className="r">{tk(creditUse)}</td></tr>
+     <tr><td>{__("গিফট কার্ড: ")}<b>{gApplied || '—'}</b></td><td>{(vatRule.enabled || vat > 0) && __("ভ্যাট")}</td><td className="r">{(vatRule.enabled || vat > 0) && tk(vat)}</td></tr>
+     {redeemPoints>0&&<tr><td>{__('ভাঙানো পয়েন্ট')}: <b>{redeemPoints}</b></td><td>{__('পয়েন্ট ছাড়')}</td><td className="r">{tk(loyaltyDiscount)}</td></tr>}
+     <tr><td>{__('স্টোর ক্রেডিট / ভাউচার')}: <b>{creditApplied || voucherApplied || '—'}</b></td><td>{__('ক্রেডিট থেকে')}</td><td className="r">{tk(creditUse)}</td></tr>
+     {roundBy !== 0 && <tr><td /><td>{__('রাউন্ডিং')}</td><td className="r">{signed(roundBy)}</td></tr>}
      <tr className="gt"><td /><td>{__("মোট")}</td><td className="r">{tk(total)}</td></tr></tbody></table>
    </div>
    <div className="bottom"><button className="b-pay" title="F9" disabled={!lines.length} onClick={() => setPayOpen(true)}><Banknote size={20} /><span>{__("পেমেন্ট করুন")}</span></button><button className="b-hold" title="F4" disabled={!lines.length} onClick={hold}><Pause size={20} /><span>{__("হোল্ড")}</span></button><button className="b-disc" disabled={!lines.length} onClick={openDiscount}><Percent size={20} /><span>{__("ডিসকাউন্ট")}</span></button><button className="b-void" disabled={!lines.length} onClick={voidBill}><Trash2 size={20} /><span>{__("বিল বাতিল")}</span></button></div>
@@ -551,8 +570,8 @@ export default function Sell() {
               setMethod(k);
               setTender('');
             }}>{v}</button>)}</div>
-    <div className="pr"><div className="due"><small>{__("মোট দিতে হবে")}</small><b>{tk(due)}</b></div>
-     <div className="pf"><input placeholder={__("কুপন কোড")} value={code} onChange={e => setCode(e.target.value)} /><button onClick={applyCode}>{__("প্রয়োগ")}</button><input placeholder={__("গিফট কার্ড")} value={gcode} onChange={e => setGcode(e.target.value)} /><button onClick={applyGift}>{__("প্রয়োগ")}</button><input placeholder="Store Credit Code" value={creditCode} onChange={e=>setCreditCode(e.target.value)} /><button onClick={applyStoreCredit}>Apply Credit</button><input placeholder="Exchange Voucher Code" value={voucherCode} onChange={e=>setVoucherCode(e.target.value)} /><button onClick={applyVoucher}>Apply Voucher</button></div>
+    <div className="pr"><div className="due"><small>{__("মোট দিতে হবে")}{roundBy !== 0 && <> · {__('রাউন্ডিং')} {signed(roundBy)}</>}</small><b>{tk(due)}</b></div>
+     <div className="pf"><input placeholder={__("কুপন কোড")} value={code} onChange={e => setCode(e.target.value)} /><button onClick={applyCode}>{__("প্রয়োগ")}</button><input placeholder={__("গিফট কার্ড")} value={gcode} onChange={e => setGcode(e.target.value)} /><button onClick={applyGift}>{__("প্রয়োগ")}</button><input placeholder={__('স্টোর ক্রেডিট কোড')} value={creditCode} onChange={e=>setCreditCode(e.target.value)} /><button onClick={applyStoreCredit}>{__('প্রয়োগ')}</button><input placeholder={__('ভাউচার কোড')} value={voucherCode} onChange={e=>setVoucherCode(e.target.value)} /><button onClick={applyVoucher}>{__('প্রয়োগ')}</button></div>
      {(method === 'cash' || method === 'due') && <><input className="amt" type="number" autoFocus placeholder={method === 'due' ? __("এখন কত দিল (ঐচ্ছিক)") : __("ক্রেতার দেওয়া টাকা")} value={tender} onChange={e => setTender(e.target.value)} />
       {method === 'cash' && <div className="qk">{quick.map(x => <button key={x} onClick={() => setTender(String(x))}>{x === due ? __("ঠিক টাকা") : x}</button>)}</div>}
       {method === 'cash' && tender !== '' && given >= due && due > 0 && <div className="chg">{__("ফেরত টাকা: ")}{tk(change)}</div>}

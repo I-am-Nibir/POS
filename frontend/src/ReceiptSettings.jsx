@@ -1,5 +1,69 @@
-import {useEffect,useState} from 'react';
-import {api} from './App.jsx';
-const defaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'Thank you for shopping with us.'};
-const fields=[['showLogo','Company logo'],['showName','Company name'],['showAddress','Address'],['showPhone','Phone'],['showEmail','Email'],['showWebsite','Website'],['showCustomer','Customer details'],['showCashier','Cashier name'],['showProductId','Product ID / SKU'],['showTax','VAT / Tax'],['showDiscount','Discount'],['showPayment','Payment method'],['showBarcode','Invoice barcode (text)'],['showThankYou','Thank-you message'],['showFooter','Footer message'],['showExchangePolicy','Exchange policy']];
-export default function ReceiptSettings(){const [s,S]=useState(defaults),[busy,B]=useState(false),[msg,M]=useState('');useEffect(()=>{api('/receipt-settings').then(x=>S({...defaults,...x})).catch(e=>M(e.message))},[]);const change=(k,v)=>S(x=>({...x,[k]:v}));const save=async()=>{B(true);M('');try{await api('/receipt-settings',{method:'PUT',body:s});M('Receipt settings saved.')}catch(e){M(e.message)}finally{B(false)}};const upload=e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>350000){M('Logo must be smaller than 350 KB');return}const r=new FileReader();r.onload=()=>change('logo',r.result);r.readAsDataURL(f)};return <div style={{display:'grid',gridTemplateColumns:'minmax(280px,1fr) minmax(260px,340px)',gap:18,alignItems:'start'}}><section style={{display:'grid',gap:12}}><div className="card"><h3>Receipt layout</h3><label>Paper size <select value={s.paper} onChange={e=>change('paper',e.target.value)}><option value="58">58mm</option><option value="80">80mm</option></select></label><label style={{display:'block',marginTop:10}}>After payment <select value={s.printMode} onChange={e=>change('printMode',e.target.value)}><option value="manual">Manual print</option><option value="auto">Auto open print dialog</option></select></label></div><div className="card"><h3>Company information</h3><label>Logo <input type="file" accept="image/*" onChange={upload}/></label>{s.logo&&<div><img src={s.logo} alt="Receipt logo" style={{maxWidth:100,maxHeight:70,objectFit:'contain'}}/><button onClick={()=>change('logo','')}>Remove logo</button></div>}{[['name','Company / brand name'],['address','Address'],['phone','Phone'],['email','Email'],['website','Website'],['thankYou','Thank-you message'],['footer','Footer message']].map(([k,l])=><label key={k} style={{display:'block',marginTop:8}}>{l}<input value={s[k]||''} onChange={e=>change(k,e.target.value)} /></label>)}</div><div className="card"><h3>Exchange policy on receipt</h3><label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={!!s.showExchangePolicy} onChange={e=>change('showExchangePolicy',e.target.checked)}/>Show exchange policy on receipt</label><label style={{display:'block',marginTop:8}}>Exchange period (days)<input type="number" min="0" max="365" value={s.exchangeDays} onChange={e=>change('exchangeDays',Math.max(0,Math.min(365,Number(e.target.value)||0)))}/></label><label style={{display:'block',marginTop:8}}>Policy text<textarea rows={7} value={s.exchangePolicyText} onChange={e=>change('exchangePolicyText',e.target.value)} style={{width:'100%'}}/></label><label style={{display:'block',marginTop:8}}>No return / refund notice<input value={s.exchangeNoRefundText} onChange={e=>change('exchangeNoRefundText',e.target.value)} /></label><label style={{display:'block',marginTop:8}}>Closing message<input value={s.exchangeClosingText} onChange={e=>change('exchangeClosingText',e.target.value)} /></label></div><div className="card"><h3>Show / hide receipt information</h3>{fields.map(([k,l])=><label key={k} style={{display:'flex',gap:8,alignItems:'center',margin:'8px 0'}}><input type="checkbox" checked={!!s[k]} onChange={e=>change(k,e.target.checked)}/>{l}</label>)}</div><button className="b-pay" onClick={save} disabled={busy}>{busy?'Saving…':'Save receipt settings'}</button>{msg&&<p>{msg}</p>}</section><aside className="card" style={{position:'sticky',top:12}}><h3>Live preview</h3><div style={{background:'#fff',color:'#111',padding:12,width:s.paper==='58'?220:290,maxWidth:'100%',margin:'auto',font:'12px monospace',boxShadow:'0 1px 8px #999',textAlign:'center',overflowWrap:'anywhere'}}>{s.showLogo&&s.logo&&<img src={s.logo} style={{maxWidth:'65%',maxHeight:65,objectFit:'contain'}}/>}{s.showName&&<h2 style={{fontSize:17,margin:'6px 0'}}>{s.name||'Company name'}</h2>}{s.showAddress&&s.address}<br/>{s.showPhone&&s.phone&&<>Tel: {s.phone}<br/></>}{s.showEmail&&s.email&&<>{s.email}<br/></>}{s.showWebsite&&s.website&&<>{s.website}<br/></>}<hr/>Invoice: INV-DEMO-0001<br/>{s.showCustomer&&'Customer: Walking customer'}<br/>{s.showCashier&&'Cashier: Admin'}<hr/><div style={{display:'flex',justifyContent:'space-between',fontWeight:'bold'}}><span>ITEM</span><span>QTY  TOTAL</span></div>{['Sample product','Another product'].map((x,i)=><div key={x} style={{display:'flex',justifyContent:'space-between',textAlign:'left',gap:8}}><span>{x}{s.showProductId&&<small><br/>SKU-00{i+1}</small>}</span><span>1 × {i?'250':'500'}</span></div>)}<hr/><div style={{display:'flex',justifyContent:'space-between'}}><span>Subtotal</span><span>750.00</span></div>{s.showDiscount&&<div style={{display:'flex',justifyContent:'space-between'}}><span>Discount</span><span>50.00</span></div>}{s.showTax&&<div style={{display:'flex',justifyContent:'space-between'}}><span>VAT</span><span>0.00</span></div>}<b style={{display:'flex',justifyContent:'space-between',fontSize:15}}><span>GRAND TOTAL</span><span>700.00</span></b>{s.showPayment&&<>Payment: CASH<br/></>}{s.showBarcode&&<div style={{letterSpacing:2,margin:8}}>|||| || ||| ||||</div>}{s.showExchangePolicy&&<div style={{textAlign:'left',whiteSpace:'pre-wrap',borderTop:'1px dashed #777',marginTop:8,paddingTop:6}}><b>EXCHANGE POLICY</b><br/>{(s.exchangePolicyText||'').replaceAll('{days}',String(s.exchangeDays))}<br/><b>{s.exchangeNoRefundText}</b><br/>{s.exchangeClosingText}</div>}{s.showThankYou&&<p>{s.thankYou}</p>}{s.showFooter&&<p>{s.footer}</p>}</div><small>Preview uses sample values; actual invoice values appear on printed receipts.</small></aside></div>}
+// রসিদের setting; ডান পাশের নমুনাই আসল প্রিন্ট
+import { useEffect, useMemo, useState } from 'react';
+import { api } from './App.jsx';
+import { __ } from './i18n.js';
+import { receiptDefaults, receiptHtml } from './receipt.js';
+import { prepareLogo } from './logo.js';
+
+const toggles = [['showLogo', 'লোগো'], ['showName', 'দোকানের নাম'], ['showAddress', 'ঠিকানা'], ['showPhone', 'ফোন'], ['showEmail', 'ইমেইল'], ['showWebsite', 'ওয়েবসাইট'], ['showCustomer', 'কাস্টমারের তথ্য'], ['showCashier', 'ক্যাশিয়ারের নাম'], ['showProductId', 'পণ্যের SKU'], ['showTax', 'ভ্যাট'], ['showDiscount', 'ডিসকাউন্ট'], ['showPayment', 'পেমেন্ট পদ্ধতি'], ['showBarcode', 'ইনভয়েস বারকোড'], ['showThankYou', 'ধন্যবাদ বার্তা'], ['showFooter', 'নিচের বার্তা'], ['showExchangePolicy', 'এক্সচেঞ্জ-এর নিয়ম']];
+const sizes = [['small', 'ছোট'], ['medium', 'মাঝারি'], ['large', 'বড়']];
+
+export default function ReceiptSettings() {
+  const [s, setS] = useState(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState(null), [height, setHeight] = useState(500);
+  const fail = e => setMsg({ t: e.message, bad: true });
+  useEffect(() => { api('/receipt-settings').then(x => setS({ ...receiptDefaults, ...x })).catch(fail); }, []);
+  const html = useMemo(() => s && receiptHtml(
+    { invoice: 'INV-DEMO-0001', cashier: 'admin', method: 'cash', paid: 800, change: 100 },
+    [{ p: { name: __('নমুনা পণ্য ১'), sku: 'SKU-001', price: 500 }, qty: 1 }, { p: { name: __('নমুনা পণ্য ২'), sku: 'SKU-002', price: 125 }, qty: 2 }],
+    700, 0, 50, { ...s, name: s.name || __('দোকানের নাম') }), [s]);
+  if (!s) return <p>{msg ? msg.t : __('লোড হচ্ছে...')}</p>;
+
+  const change = (k, v) => { setS(x => ({ ...x, [k]: v })); setMsg(null); };
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    try { await api('/receipt-settings', { method: 'PUT', body: s }); setMsg({ t: __('সেভ হয়েছে') }); } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const logo = async source => {
+    try { change('logo', await prepareLogo(source)); } catch { setMsg({ t: __('এই ছবিটি পড়া যায়নি। PNG বা JPG দিন।'), bad: true }); }
+  };
+  const upload = e => {
+    const file = e.target.files?.[0]; e.target.value = '';
+    if (!file) return;
+    if (file.size > 5_000_000) return setMsg({ t: __('লোগোর ফাইল ৫ MB-এর ছোট হতে হবে'), bad: true });
+    const reader = new FileReader(); reader.onload = () => logo(reader.result); reader.readAsDataURL(file);
+  };
+  const input = (k, label) => <label>{__(label)}<input value={s[k] || ''} onChange={e => change(k, e.target.value)} /></label>;
+  const check = (k, label) => <label key={k} className="check"><input type="checkbox" checked={!!s[k]} onChange={e => change(k, e.target.checked)} />{__(label)}</label>;
+  const select = (k, label, options) => <label>{__(label)}<select value={s[k]} onChange={e => change(k, e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{__(t)}</option>)}</select></label>;
+
+  return <div className="receipt-grid">
+    <section className="stack">
+      <div className="form-card"><h3>{__('লোগো ও দোকানের নাম')}</h3>
+        <label>{__('লোগো')}<input type="file" accept="image/*" onChange={upload} /></label>
+        <p className="mut">{__('চারপাশের সাদা বা ফাঁকা জায়গা নিজে থেকে কেটে ফেলা হয়, তাই লোগো বড় দেখায়।')}</p>
+        {s.logo && <div className="inline"><img className="paper logo-thumb" src={s.logo} alt={__('লোগো')} /><button type="button" onClick={() => logo(s.logo)}>{__('ফাঁকা জায়গা কাটুন')}</button><button type="button" onClick={() => change('logo', '')}>{__('লোগো মুছুন')}</button></div>}
+        {select('logoSize', 'লোগোর মাপ', sizes)}
+        {input('name', 'দোকান / ব্র্যান্ড-এর নাম')}
+        {select('nameSize', 'নামের মাপ', sizes)}
+      </div>
+      <div className="form-card"><h3>{__('দোকানের তথ্য')}</h3>{input('address', 'ঠিকানা')}{input('phone', 'ফোন')}{input('email', 'ইমেইল')}{input('website', 'ওয়েবসাইট')}{input('thankYou', 'ধন্যবাদ বার্তা')}{input('footer', 'নিচের বার্তা')}</div>
+      <div className="form-card"><h3>{__('রসিদে কী কী দেখাবে')}</h3><div className="checks">{toggles.map(([k, l]) => check(k, l))}</div></div>
+      <fieldset className="form-card" disabled={!s.showExchangePolicy}><h3>{__('রসিদে এক্সচেঞ্জ-এর নিয়ম')}</h3>
+        <label>{__('কত দিনের মধ্যে এক্সচেঞ্জ')}<input type="number" min="0" max="365" value={s.exchangeDays} onChange={e => change('exchangeDays', Math.max(0, Math.min(365, Number(e.target.value) || 0)))} /></label>
+        <label>{__('নিয়মের লেখা')}<textarea rows={7} value={s.exchangePolicyText} onChange={e => change('exchangePolicyText', e.target.value)} /></label>
+        {input('exchangeNoRefundText', 'টাকা ফেরত নেই, সেই বার্তা')}{input('exchangeClosingText', 'নিয়মের নিচের লাইন (ঐচ্ছিক)')}
+      </fieldset>
+      <div className="form-card"><h3>{__('রসিদের আকার')}</h3>
+        {select('paper', 'কাগজের মাপ', [['58', '58mm'], ['80', '80mm']])}
+        {select('printMode', 'পেমেন্ট-এর পরে', [['manual', 'হাতে প্রিন্ট'], ['auto', 'নিজে থেকে প্রিন্ট উইন্ডো খুলবে']])}
+      </div>
+      <div className="savebar"><button className="primary" onClick={save} disabled={busy}>{busy ? '...' : __('সেভ')}</button>{msg && <span role="status" className={msg.bad ? 'suberr' : 'subok'}>{msg.t}</span>}</div>
+    </section>
+    <aside className="preview"><h3>{__('নমুনা রসিদ')}</h3>
+      <iframe title={__('নমুনা রসিদ')} sandbox="allow-same-origin" srcDoc={html} style={{ width: s.paper === '58' ? 220 : 303, height }}
+        onLoad={e => { const body = e.target.contentDocument?.body; if (body) setHeight(Math.ceil(body.getBoundingClientRect().height) + 2); }} />
+      <small>{__('প্রিন্টে ঠিক এমনই আসবে; শুধু বিলের তথ্য বদলাবে।')}</small>
+    </aside>
+  </div>;
+}
