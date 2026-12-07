@@ -1,6 +1,8 @@
 const express=require('express'),helmet=require('helmet'),rateLimit=require('express-rate-limit'),
-bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{prepareDatabase,createShop,shopSchema}=require('./db'),{createDb}=require('./db/client'),
+bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{prepareDatabase,createShop,shopSchema}=require('./db'),{createDb}=require('./db/client'),{TZ}=require('./tz'),
 {z}=require('zod'),subscription=require('./subscription'),rounding=require('./rounding'),vat_=require('./vat'),path=require('path'),fs=require('fs'),crypto=require('crypto');
+// প্রোডাকশনে JWT_SECRET ছাড়া চালু হওয়া যাবে না: না হলে প্রতিটা restart-এ সব session বাতিল হয়।
+if(process.env.NODE_ENV==='production'&&!process.env.JWT_SECRET){console.error('FATAL: JWT_SECRET is not set. Set a long random JWT_SECRET before starting with NODE_ENV=production.');process.exit(1)}
 const SECRET=process.env.JWT_SECRET||crypto.randomBytes(32).toString('hex');
 if(!process.env.JWT_SECRET)console.warn('WARN: JWT_SECRET is not set. All sessions will be invalidated on every restart.');
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL is not set. Example: postgres://user:password@localhost:5432/dokan');process.exit(1)}
@@ -8,6 +10,9 @@ const db=createDb({connectionString:process.env.DATABASE_URL,max:Number(process.
 const log=async (u,a,d)=>await db.prepare('insert into audit(user_id,action,detail) values(?,?,?)').run(u,a,JSON.stringify(d||{}));
 
 const app=express();app.set('trust proxy',1);app.get('/healthz',(q,r)=>r.json({ok:1}));app.use(helmet({contentSecurityPolicy:{useDefaults:true,directives:{'upgrade-insecure-requests':process.env.HTTPS==='1'?[]:null}}}));app.use(express.json({limit:'1mb'}));
+// সব /api রুটে গ্লোবাল লিমিট (লগইন/সুপার লগইনের কঠোর লিমিট আলাদা থাকে)।
+// অফলাইন queue বিক্রি একটা একটা করে পাঠায়, তাই সীমা উদার (১৫ মিনিটে ১০০০/IP)।
+app.use('/api',rateLimit({windowMs:15*60e3,max:1000,standardHeaders:true,legacyHeaders:false}));
 const err=(s,m)=>Object.assign(new Error(m),{status:s});
 // দোকানের তালিকা platform schema-তে; বাকি সব query দোকানের নিজের schema-তে
 const findShop=(where,value)=>db.inSchema('platform',()=>db.prepare(`select id,code,name,${subscription.SHOP_COLUMNS} from shops where ${where}=? and active=1`).get(value));
@@ -36,7 +41,7 @@ app.post('/api/login',rateLimit({windowMs:15*60e3,max:10,standardHeaders:true}),
  if(!shop.active)throw err(403,'This shop is suspended. Contact the service provider');
  await inShop(()=>log(u.id,'login'));return session(u.id,shop,{username:u.username,role:u.role},u.pass_hash)}));
 
-const receiptDefaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'',logoSize:'large',nameSize:'small'};
+const receiptDefaults={paper:'80',printMode:'manual',name:'Dokan POS',address:'',phone:'',email:'',website:'',logo:'',thankYou:'Thank you for your purchase!',footer:'',showLogo:true,showName:true,showAddress:true,showPhone:true,showEmail:true,showWebsite:false,showCustomer:true,showCashier:true,showProductId:false,showTax:true,showDiscount:true,showPayment:true,showBarcode:false,showThankYou:true,showFooter:true,showBin:false,showExchangePolicy:true,exchangeDays:5,exchangePolicyText:'1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',exchangeNoRefundText:'NO RETURN – NO REFUND.',exchangeClosingText:'',logoSize:'large',nameSize:'small'};
 const getReceiptSettings=async ()=>{const row=await db.prepare("select value from app_settings where key='receipt'").get();try{return {...receiptDefaults,...(row?JSON.parse(row.value):{})}}catch{return receiptDefaults}};
 app.get('/api/receipt-settings',auth(),wrap(async ()=>await getReceiptSettings()));
 app.put('/api/receipt-settings',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const d={};for(const k of Object.keys(receiptDefaults)){if(req.body[k]!==undefined)d[k]=req.body[k]}if(!['58','80'].includes(String(d.paper??'80')))throw err(400,'Invalid receipt width');if(!['auto','manual'].includes(d.printMode??'manual'))throw err(400,'Invalid print mode');for(const k of ['logoSize','nameSize'])if(d[k]!==undefined&&!['small','medium','large'].includes(d[k]))throw err(400,'Invalid logo or name size');if(d.exchangeDays!==undefined&&(!Number.isInteger(Number(d.exchangeDays))||Number(d.exchangeDays)<0||Number(d.exchangeDays)>365))throw err(400,'Exchange period must be between 0 and 365 days');for(const k of ['exchangePolicyText','exchangeNoRefundText','exchangeClosingText'])if(d[k]!==undefined&&String(d[k]).length>2000)throw err(400,'Exchange policy text is too long');if(typeof d.logo==='string'&&d.logo.length>500000)throw err(400,'Logo is too large');const next={...await getReceiptSettings(),...d};await db.prepare("insert into app_settings(key,value) values('receipt',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(next));if(d.exchangeDays!==undefined){const er=await db.prepare("select value from app_settings where key='exchange'").get();let es={};try{es=er?JSON.parse(er.value):{}}catch{};es.days=Number(d.exchangeDays);await db.prepare("insert into app_settings(key,value) values('exchange',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(es))}await log(req.user.id,'receipt_settings_update');return next})()}));
@@ -63,7 +68,11 @@ app.post('/api/setup',rateLimit({windowMs:15*60e3,max:10,standardHeaders:true}),
  if(process.env.SETUP_KEY&&!same(d.key||'',process.env.SETUP_KEY))throw err(403,'Invalid setup key');
  const shop=await newShop(d,{onlyFirst:!process.env.SETUP_KEY});
  return session(shop.userId,shop,{username:d.username,role:'admin'},shop.hash)}));
-app.get('/api/products',auth(),wrap(async ()=>await db.prepare('select id,name,sku,barcode,price,stock,low_stock,vat_rate,size,color,category,brand from products where active=1 and (is_demo=0 or ?=1) order by name').all(await app.locals.demoOn()?1:0)));
+const { pageList, like } = require('./pagination');
+app.get('/api/products',auth(),wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q),d=await app.locals.demoOn()?1:0;
+ return pageList(db,res,req.query,1000,
+  "select count(*) n from products where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or sku ilike ? or coalesce(barcode,'') ilike ?)",[d,q,pat,pat,pat],
+  'select id,name,sku,barcode,price,stock,low_stock,vat_rate,size,color,category,brand,batch_no,expiry_date from products where active=1 and (is_demo=0 or ?=1) and (?=\'\' or name ilike ? or sku ilike ? or coalesce(barcode,\'\') ilike ?) order by name',[d,q,pat,pat,pat])}));
 const P=z.object({name:z.string().min(1).max(120),sku:z.string().min(1).max(40),barcode:z.string().max(40).optional(),price:z.number().min(0),cost:z.number().min(0).default(0),stock:z.number().int().min(0).default(0),low_stock:z.number().int().min(0).default(5),vat_rate:z.number().min(0).max(100).default(0),size:z.string().max(20).optional(),color:z.string().max(20).optional(),category:z.string().max(40).optional(),brand:z.string().max(40).optional()});
 app.post('/api/products',auth('admin','manager'),wrap(async req=>{const d=parse(P,req.body);
  try{const r=await db.prepare('insert into products(name,sku,barcode,price,cost,stock,low_stock,vat_rate,size,color,category,brand) values(@name,@sku,@barcode,@price,@cost,@stock,@low_stock,@vat_rate,@size,@color,@category,@brand)').run({barcode:null,size:null,color:null,category:null,brand:null,...d});
@@ -79,7 +88,6 @@ app.put('/api/products/:id',auth('admin','manager'),wrap(async req=>{return db.t
  await log(req.user.id,'product_update',{id:req.params.id,...d});return{ok:1}})()}));
 
 const r2=n=>Math.round(n*100)/100;
-const TZ=/^[+-]\d{1,2} hours$/.test(process.env.TZ_OFFSET||'')?process.env.TZ_OFFSET:'+6 hours';
 app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
  const d=parse(z.object({items:z.array(z.object({id:z.number().int(),qty:z.number().int().positive().max(10000)})).min(1).max(200),discount:z.number().min(0).default(0),method:z.enum(['cash','card','bkash','nagad','due']),customerId:z.number().int().optional(),at:z.string().datetime().optional(),coupon:z.string().max(30).optional(),gift:z.string().max(30).optional(),storeCreditCode:z.string().max(40).optional(),voucherCode:z.string().max(40).optional(),redeemPoints:z.number().int().min(0).max(100000).default(0),roundRule:roundingRoutes.Rule.optional(),vatRule:vatRoutes.Rule.optional(),paid:z.number().min(0),customer:z.string().max(100).optional(),key:z.string().min(8).max(64)}),req.body);
  const dup=await db.prepare('select id,invoice from sales where idem_key=?').get(d.key);if(dup)return{...dup,duplicate:true};
@@ -113,14 +121,14 @@ app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
   const paidNow=Math.min(d.paid+gift+creditUse,total);
   const inv='INV-'+Date.now().toString(36).toUpperCase()+crypto.randomInt(100,999);
   const customerName=d.customer||(d.customerId?(await db.prepare('select name from customers where id=?').get(d.customerId))?.name:null);
-  const s=await db.prepare('insert into sales(invoice,user_id,subtotal,discount,vat,total,paid,method,customer,idem_key) values(?,?,?,?,?,?,?,?,?,?)').run(inv,req.user.id,r2(sub),combinedDiscount,r2(vat),total,r2(d.paid+gift+creditUse),d.method,customerName||null,d.key);
+  const s=await db.prepare('insert into sales(invoice,user_id,subtotal,discount,vat,total,paid,method,customer,idem_key,reconciliation_status) values(?,?,?,?,?,?,?,?,?,?,?)').run(inv,req.user.id,r2(sub),combinedDiscount,r2(vat),total,r2(d.paid+gift+creditUse),d.method,customerName||null,d.key,(d.method==='bkash'||d.method==='nagad')?'manual':'pending');
   if(creditRow){const bal=r2(creditRow.balance-creditUse);await db.prepare('update store_credits set balance=? where id=? and balance>=?').run(bal,creditRow.id,creditUse);const after=r2((await db.prepare("select coalesce(sum(balance),0) v from store_credits where customer_id=?").get(d.customerId)).v);await db.prepare("insert into credit_ledger(customer_id,kind,source_id,code,amount,balance_after,description,created_by) values(?,'spend',?,?,?,?,?,?)").run(d.customerId,s.lastInsertRowid,creditRow.code,creditUse,after,'Store credit redeemed on '+inv,req.user.id);}
   if(voucherRow){await db.prepare('insert into voucher_redemptions(voucher_id,sale_id,amount,redeemed_by) values(?,?,?,?)').run(voucherRow.id,s.lastInsertRowid,creditUse,req.user.id);await db.prepare('update exchange_vouchers set balance=0 where id=?').run(voucherRow.id);if(voucherRow.customer_id){const bal=r2((await db.prepare('select coalesce(sum(balance),0) v from store_credits where customer_id=?').get(voucherRow.customer_id)).v);await db.prepare("insert into credit_ledger(customer_id,kind,source_id,code,amount,balance_after,description,created_by) values(?,'voucher_redeem',?,?,?,?,?,?)").run(voucherRow.customer_id,s.lastInsertRowid,voucherRow.code,creditUse,bal,'Exchange voucher redeemed on '+inv,req.user.id);}}
 
   // ড্রয়ারে আসা নগদ: gift card, store credit, voucher ও ভাংতি বাদ
   const cashReceived=['cash','due'].includes(d.method)?r2(Math.max(0,Math.min(d.paid,total-gift-creditUse))):0;
   await db.prepare('update sales set cash_received=?,rounding=? where id=?').run(cashReceived,roundBy,s.lastInsertRowid);
-  for(const l of lines){await db.prepare('insert into sale_items(sale_id,product_id,name,qty,price,vat) values(?,?,?,?,?,?)').run(s.lastInsertRowid,l.p.id,l.p.name,l.qty,l.p.price,l.vat);
+  for(const l of lines){await db.prepare('insert into sale_items(sale_id,product_id,name,qty,price,vat,cost_at_sale) values(?,?,?,?,?,?,?)').run(s.lastInsertRowid,l.p.id,l.p.name,l.qty,l.p.price,l.vat,l.p.cost); // বিক্রির সময়ের cost স্ন্যাপশট (P0-2)
    await db.prepare('update products set stock=stock-? where id=?').run(l.qty,l.p.id);}
   if(d.customerId){const nextBalance=pointsBalance-d.redeemPoints+pointsEarned;const upd=await db.prepare('update customers set due=due+?,points=points-?+? where id=? and points>=?').run(r2(total-paidNow),d.redeemPoints,pointsEarned,d.customerId,d.redeemPoints);if(upd.changes!==1)throw err(409,'Insufficient loyalty points');await db.prepare('update sales set customer_id=? where id=?').run(d.customerId,s.lastInsertRowid);if(d.redeemPoints>0)await db.prepare("insert into points_ledger(customer_id,kind,points,balance_after,sale_id,description,created_by) values(?,'redeem',?,?,?,?,?)").run(d.customerId,d.redeemPoints,nextBalance-pointsEarned,s.lastInsertRowid,'Redeemed on '+inv,req.user.id);if(pointsEarned>0)await db.prepare("insert into points_ledger(customer_id,kind,points,balance_after,sale_id,description,created_by) values(?,'earn',?,?,?,?,?)").run(d.customerId,pointsEarned,nextBalance,s.lastInsertRowid,'Earned on '+inv,req.user.id);pointsBalance=nextBalance;}
   await db.prepare('update sales set loyalty_discount=?,points_redeemed=?,points_earned=?,points_balance=?,loyalty_accounted=?,points_earned_net=?,loyalty_earn_amount=?,loyalty_earn_points=? where id=?').run(loyaltyDiscount,d.redeemPoints,pointsEarned,d.customerId?pointsBalance:null,loyalty.enabled&&customerRow?1:0,pointsEarned,loyalty.earnAmount,loyalty.earnPoints,s.lastInsertRowid);
@@ -129,7 +137,21 @@ app.post('/api/sales',auth(),wrap(async req=>{return db.transaction(async()=>{
 
 app.post('/api/sales/:id/refund',auth('admin','manager'),wrap(()=>{throw err(410,'Cash refunds are not allowed. Use the Exchange workflow instead.')}));
 
-app.get('/api/sales',auth('admin','manager'),wrap(async ()=>await db.prepare('select id,invoice,total,method,status,created_at from sales where (is_demo=0 or ?=1) order by id desc limit 100').all(await app.locals.demoOn()?1:0)));
+app.get('/api/sales',auth('admin','manager'),wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q),d=await app.locals.demoOn()?1:0;
+ // Phase 3 (small, additive): optional method / cashier(user) / date filters so the
+ // Reports screen can page + filter server-side. No filter => exactly the old query.
+ const method=['cash','card','bkash','nagad','due'].includes(req.query.method)?req.query.method:null;
+ const _u=Number(req.query.user),userId=Number.isSafeInteger(_u)&&_u>0?_u:null;
+ const dateOk=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||'')),from=dateOk(req.query.from)?req.query.from:null,to=dateOk(req.query.to)?req.query.to:null;
+ const conds=['(s.is_demo=0 or ?=1)',"(?='' or s.invoice ilike ? or coalesce(s.customer,'') ilike ?)"],args=[d,q,pat,pat];
+ if(method){conds.push('s.method=?');args.push(method)}
+ if(userId){conds.push('s.user_id=?');args.push(userId)}
+ if(from){conds.push('(s.created_at+?::interval)::date>=?');args.push(TZ,from)}
+ if(to){conds.push('(s.created_at+?::interval)::date<=?');args.push(TZ,to)}
+ const where=' where '+conds.join(' and ');
+ return pageList(db,res,req.query,100,
+  'select count(*) n from sales s'+where,args,
+  'select s.id,s.invoice,s.total,s.method,s.status,s.created_at,u.username cashier from sales s left join users u on u.id=s.user_id'+where+' order by s.id desc',args)}));
 app.get('/api/reports/daily',auth('admin','manager'),wrap(async ()=>{return db.snapshot(async()=>{const d={d:await app.locals.demoOn()?1:0},t={...d,z:TZ};return{
  summary:await db.prepare("select count(*) orders,coalesce(sum(total),0) revenue,coalesce(sum(vat),0) vat,coalesce(sum(rounding),0) rounding from sales where status='completed' and (is_demo=0 or @d=1) and (created_at+@z::interval)::date=(utc_now()+@z::interval)::date").get(t),
  top:await db.prepare("select si.name,sum(si.qty) qty from sale_items si join sales s on s.id=si.sale_id where s.status='completed' and (s.is_demo=0 or @d=1) and (s.created_at+@z::interval)::date=(utc_now()+@z::interval)::date group by si.name order by qty desc,si.name limit 5").all(t),
@@ -149,10 +171,27 @@ app.post('/api/shifts/close',auth(),wrap(async req=>{return db.transaction(async
 
 app.post('/api/users',auth('admin'),wrap(async req=>{const d=parse(z.object({username:z.string().min(3).max(50),password:z.string().min(8).max(100),role:z.enum(['admin','manager','cashier'])}),req.body);
  try{await db.prepare('insert into users(username,pass_hash,role) values(?,?,?)').run(d.username,bcrypt.hashSync(d.password,12),d.role);await log(req.user.id,'user_create',{u:d.username,role:d.role});return{ok:1}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This username already exists')}}));
-app.get('/api/audit',auth('admin'),wrap(async ()=>await db.prepare('select * from audit order by id desc limit 200').all()));
+app.get('/api/audit',auth('admin'),wrap(async (req,res)=>{const q=req.query;
+ const user=q.user===undefined||q.user==='' ? null : Number(q.user);
+ if(user!==null&&!Number.isSafeInteger(user))throw err(400,'Invalid user filter');
+ const action=q.action?String(q.action).slice(0,100):null;
+ const date=/^\d{4}-\d{2}-\d{2}$/,from=q.from?String(q.from):null,to=q.to?String(q.to):null;
+ if((from&&!date.test(from))||(to&&!date.test(to)))throw err(400,'Invalid date filter');
+ const limit=Math.min(500,Math.max(1,Number(q.limit)||200)),offset=Math.max(0,Number(q.offset)||0);
+ const conds=[],args=[];
+ if(user!==null){conds.push('a.user_id=?');args.push(user)}
+ if(action){conds.push('a.action=?');args.push(action)}
+ if(from){conds.push('a.at>=?::timestamp');args.push(from)}
+ if(to){conds.push("a.at<(?::date + interval '1 day')");args.push(to)}
+ const where=conds.length?'where '+conds.join(' and '):'';
+ const total=(await db.prepare(`select count(*) n from audit a ${where}`).get(...args)).n;
+ res.set('X-Total-Count',String(total)); // পুরনো আচরণ ধরে রাখতে body এখনো array; মোট সংখ্যা header-এ
+ return await db.prepare(`select a.*,u.username from audit a left join users u on u.id=a.user_id ${where} order by a.id desc limit ? offset ?`).all(...args,limit,offset)}));
 
 require('./extra')({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding:roundingRoutes.current,vat_,currentVat:vatRoutes.current});
 require('./extra2')({app,db,auth,wrap,parse,err,log,z});
+require('./p1')({app,db,auth,wrap,parse,err,log,z,vat_,currentVat:vatRoutes.current});
+require('./p3')({app,db,auth,wrap,parse,err,log,z});
 
 require('./demo')({app,db,auth,wrap,parse,err,log,z});
 subscription.routes({app,db,auth,wrap,parse,err,log,z});

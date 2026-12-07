@@ -1,8 +1,11 @@
-const crypto=require('crypto');
+const crypto=require('crypto'),{TZ}=require('./tz'),{pageList,like}=require('./pagination');
 module.exports=({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding,vat_,currentVat})=>{
  const M=auth('admin','manager'),r2=n=>Math.round(n*100)/100;
  // Customers
- app.get('/api/customers',auth(),wrap(async ()=>await db.prepare('select * from customers where (is_demo=0 or ?=1) order by name,id').all(await app.locals.demoOn()?1:0)));
+ app.get('/api/customers',auth(),wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q),d=await app.locals.demoOn()?1:0;
+  return pageList(db,res,req.query,500,
+   "select count(*) n from customers where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?)",[d,q,pat,pat],
+   "select * from customers where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?) order by name,id",[d,q,pat,pat])}));
  app.post('/api/customers',auth(),wrap(async req=>{const d=parse(z.object({name:z.string().min(1).max(100),phone:z.string().max(20).optional()}),req.body);
   try{const r=await db.prepare('insert into customers(name,phone) values(?,?)').run(d.name,d.phone||null);await log(req.user.id,'customer_create',d);return{id:r.lastInsertRowid}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This phone number already exists')}}));
  app.get('/api/customers/:id/points-ledger',auth('admin','manager'),wrap(async req=>{return db.snapshot(async()=>{const id=Number(req.params.id);if(!await db.prepare('select 1 from customers where id=?').get(id))throw err(404,'Customer not found');return{balance:(await db.prepare('select points from customers where id=?').get(id)).points||0,entries:await db.prepare('select * from points_ledger where customer_id=? order by id desc limit 200').all(id)}})()}));
@@ -16,20 +19,25 @@ module.exports=({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding,vat_,
    const payment=await recordDue(c,amount,d.method,req.user.id);await log(req.user.id,'due_payment',{id:c.id,amount,method:d.method,receipt:payment.receipt_no});return{ok:1,payment}})()}));
  app.get('/api/due-payments',M,wrap(async ()=>await db.prepare('select p.*,c.name customer,c.phone,u.username collected_by_name from due_payments p join customers c on c.id=p.customer_id left join users u on u.id=p.collected_by where (c.is_demo=0 or ?=1) order by p.id desc limit 500').all(await app.locals.demoOn()?1:0)));
  // Suppliers + purchases (GRN)
- app.get('/api/suppliers',M,wrap(async ()=>await db.prepare('select * from suppliers where (is_demo=0 or ?=1) order by name,id').all(await app.locals.demoOn()?1:0)));
+ app.get('/api/suppliers',M,wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q),d=await app.locals.demoOn()?1:0;
+  return pageList(db,res,req.query,500,
+   "select count(*) n from suppliers where (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?)",[d,q,pat,pat],
+   "select * from suppliers where (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?) order by name,id",[d,q,pat,pat])}));
  app.post('/api/suppliers',M,wrap(async req=>{const d=parse(z.object({name:z.string().min(1).max(100),phone:z.string().max(20).optional()}),req.body);
   return{id:(await db.prepare('insert into suppliers(name,phone) values(?,?)').run(d.name,d.phone||null)).lastInsertRowid}}));
- app.post('/api/purchases',M,wrap(async req=>{const d=parse(z.object({supplierId:z.number().int(),paid:z.number().min(0),items:z.array(z.object({id:z.number().int(),qty:z.number().int().positive(),cost:z.number().min(0)})).min(1)}),req.body);
+ app.post('/api/purchases',M,wrap(async req=>{const d=parse(z.object({supplierId:z.number().int(),paid:z.number().min(0),items:z.array(z.object({id:z.number().int(),qty:z.number().int().positive(),cost:z.number().min(0),batchNo:z.string().max(40).optional(),expiryDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()})).min(1)}),req.body);
   return await db.transaction(async ()=>{const total=r2(d.items.reduce((a,i)=>a+i.qty*i.cost,0));if(d.paid>total)throw err(400,'Paid amount is more than the total');
    if(!await db.prepare('select 1 from suppliers where id=?').get(d.supplierId))throw err(404,'Supplier not found');
    const p=(await db.prepare('insert into purchases(supplier_id,total,paid,user_id) values(?,?,?,?)').run(d.supplierId,total,d.paid,req.user.id)).lastInsertRowid;
    for(const i of d.items){if(!await db.prepare('select 1 from products where id=?').get(i.id))throw err(400,'Product not found');
     await db.prepare('insert into purchase_items(purchase_id,product_id,qty,cost) values(?,?,?,?)').run(p,i.id,i.qty,i.cost);
-    await db.prepare('update products set stock=stock+?,cost=? where id=?').run(i.qty,i.cost,i.id)}
+    await db.prepare('update products set stock=stock+?,cost=?,batch_no=coalesce(?,batch_no),expiry_date=coalesce(?,expiry_date) where id=?').run(i.qty,i.cost,i.batchNo||null,i.expiryDate||null,i.id)}
    await db.prepare('update suppliers set due=due+? where id=?').run(r2(total-d.paid),d.supplierId);await log(req.user.id,'purchase',{p,total});return{id:p,total}})()}));
- app.post('/api/suppliers/:id/pay',M,wrap(async req=>{return db.transaction(async()=>{const d=parse(z.object({amount:z.number().positive()}),req.body);
+ app.post('/api/suppliers/:id/pay',M,wrap(async req=>{return db.transaction(async()=>{const d=parse(z.object({amount:z.number().positive(),method:z.enum(['cash','card','bkash','nagad','bank']).default('cash'),note:z.string().max(200).optional()}),req.body);
   const s=await db.prepare('select * from suppliers where id=?').get(+req.params.id);if(!s||d.amount>s.due)throw err(400,'Invalid amount');
-  await db.prepare('update suppliers set due=due-? where id=?').run(d.amount,s.id);await log(req.user.id,'supplier_payment',{id:s.id,...d});return{ok:1}})()}));
+  await db.prepare('update suppliers set due=due-? where id=?').run(d.amount,s.id);
+  await db.prepare('insert into supplier_payments(supplier_id,amount,method,note,paid_by) values(?,?,?,?,?)').run(s.id,d.amount,d.method,d.note||null,req.user.id);
+  await log(req.user.id,'supplier_payment',{id:s.id,...d});return{ok:1}})()}));
  // Size x Color matrix
  app.post('/api/products/matrix',M,wrap(async req=>{const d=parse(z.object({name:z.string().min(1).max(100),baseSku:z.string().min(1).max(30),price:z.number().min(0),cost:z.number().min(0).default(0),
   sizes:z.array(z.string().min(1).max(10)).min(1).max(20),colors:z.array(z.string().min(1).max(20)).min(1).max(20),stock:z.number().int().min(0).default(0),vat_rate:z.number().min(0).max(100).default(0),category:z.string().max(40).optional(),brand:z.string().max(40).optional()}),req.body);
@@ -41,18 +49,24 @@ module.exports=({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding,vat_,
   const p=await db.prepare('select stock from products where id=?').get(+req.params.id);if(!p||p.stock+d.delta<0)throw err(400,'Invalid stock adjustment');
   await db.prepare('update products set stock=stock+? where id=?').run(d.delta,+req.params.id);await log(req.user.id,'stock_adjust',{id:+req.params.id,...d});return{ok:1}})()}));
  // Expenses (category + date) and daily/monthly profit series
- const TZ=/^[+-]\d{1,2} hours$/.test(process.env.TZ_OFFSET||'')?process.env.TZ_OFFSET:'+6 hours';
  const today=async ()=>(await db.prepare("select (utc_now()+?::interval)::date d").get(TZ)).d;
  app.post('/api/expenses',M,wrap(async req=>{const d=parse(z.object({title:z.string().min(1).max(100),amount:z.number().positive(),category:z.string().max(40).default('Other'),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}),req.body);
   await db.prepare('insert into expenses(title,amount,user_id,category,exp_date) values(?,?,?,?,?)').run(d.title,d.amount,req.user.id,d.category,d.date||await today());await log(req.user.id,'expense',d);return{ok:1}}));
- app.get('/api/expenses',M,wrap(async req=>await db.prepare('select id,title,amount,category,coalesce(exp_date,created_at::date) as date from expenses where coalesce(exp_date,created_at::date) between ? and ? and (is_demo=0 or ?=1) order by date desc,id desc limit 500').all(String(req.query.from||'1970-01-01'),String(req.query.to||'2999-12-31'),await app.locals.demoOn()?1:0)));
+ app.get('/api/expenses',M,wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q),d=await app.locals.demoOn()?1:0;
+  return pageList(db,res,req.query,500,
+   "select count(*) n from expenses where coalesce(exp_date,created_at::date) between ? and ? and (is_demo=0 or ?=1) and (?='' or title ilike ? or coalesce(category,'') ilike ?)",[String(req.query.from||'1970-01-01'),String(req.query.to||'2999-12-31'),d,q,pat,pat],
+   'select id,title,amount,category,coalesce(exp_date,created_at::date) as date from expenses where coalesce(exp_date,created_at::date) between ? and ? and (is_demo=0 or ?=1) and (?=\'\' or title ilike ? or coalesce(category,\'\') ilike ?) order by date desc,id desc',[String(req.query.from||'1970-01-01'),String(req.query.to||'2999-12-31'),d,q,pat,pat])}));
  app.delete('/api/expenses/:id',auth('admin'),wrap(async req=>{return db.transaction(async()=>{const e=await db.prepare('select * from expenses where id=?').get(+req.params.id);if(!e)throw err(404,'Not found');
   await db.prepare('delete from expenses where id=?').run(e.id);await log(req.user.id,'expense_delete',e);return{ok:1}})()}));
  app.get('/api/reports/series',M,wrap(async req=>{return db.snapshot(async()=>{const f=String(req.query.from||'1970-01-01'),t=String(req.query.to||'2999-12-31'),fmt=req.query.group==='month'?'YYYY-MM':'YYYY-MM-DD';
   const R={},add=(rows,k)=>rows.forEach(x=>{R[x.p]=R[x.p]||{period:x.p,revenue:0,returns:0,cogs:0,expenses:0};R[x.p][k]=r2(x.v)});
   add(await db.prepare(`select to_char(created_at+@z::interval,'${fmt}') p,sum(total) v from sales where status='completed' and (created_at+@z::interval)::date between @f and @t and (is_demo=0 or @d=1) group by p`).all({z:TZ,f,t,d:await app.locals.demoOn()?1:0}),'revenue');
-  add(await db.prepare(`select to_char(ri.created_at+@z::interval,'${fmt}') p,sum(ri.amount) v from return_items ri where (ri.created_at+@z::interval)::date between @f and @t and (ri.sale_id not in(select id from sales where is_demo=1) or @d=1) group by p`).all({z:TZ,f,t,d:await app.locals.demoOn()?1:0}),'returns');
-  add(await db.prepare(`select to_char(s.created_at+@z::interval,'${fmt}') p,sum(si.qty*pr.cost) v from sale_items si join sales s on s.id=si.sale_id join products pr on pr.id=si.product_id where s.status='completed' and (s.created_at+@z::interval)::date between @f and @t and (s.is_demo=0 or @d=1) group by p`).all({z:TZ,f,t,d:await app.locals.demoOn()?1:0}),'cogs');
+  // returns: exchange-এ ফেরত দেওয়া মূল্য (exchanges.returned_value)।
+  // return_items টেবিলটি legacy: পুরনো cash-refund প্রবাহের লেখা; বর্তমান exchange প্রবাহ
+  // সেখানে লেখে না, তাই রিপোর্টে আর ব্যবহার করা হয় না (টেবিলটি মোছা হয়নি)।
+  add(await db.prepare(`select to_char(e.created_at+@z::interval,'${fmt}') p,sum(e.returned_value) v from exchanges e join sales s on s.id=e.sale_id where (e.created_at+@z::interval)::date between @f and @t and (s.is_demo=0 or @d=1) group by p`).all({z:TZ,f,t,d:await app.locals.demoOn()?1:0}),'returns');
+  // COGS: বিক্রির সময়ের স্ন্যাপশট cost_at_sale; পুরনো রোতে NULL হলে products.cost ফলব্যাক।
+  add(await db.prepare(`select to_char(s.created_at+@z::interval,'${fmt}') p,sum(si.qty*coalesce(si.cost_at_sale,pr.cost)) v from sale_items si join sales s on s.id=si.sale_id left join products pr on pr.id=si.product_id where s.status='completed' and (s.created_at+@z::interval)::date between @f and @t and (s.is_demo=0 or @d=1) group by p`).all({z:TZ,f,t,d:await app.locals.demoOn()?1:0}),'cogs');
   add(await db.prepare(`select to_char(coalesce(exp_date,created_at::date),'${fmt}') p,sum(amount) v from expenses where coalesce(exp_date,created_at::date) between @f and @t and (is_demo=0 or @d=1) group by p`).all({f,t,d:await app.locals.demoOn()?1:0}),'expenses');
   return Object.values(R).sort((a,b)=>a.period<b.period?-1:1).map(x=>({...x,profit:r2(x.revenue-x.returns-x.cogs-x.expenses)}))})()}));
  // Exchange-only workflow (no cash refunds)

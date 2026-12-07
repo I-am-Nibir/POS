@@ -5,7 +5,7 @@ import { __ } from './i18n.js';
 import { receiptDefaults, receiptHtml } from './receipt.js';
 import { prepareLogo } from './logo.js';
 
-const toggles = [['showLogo', 'লোগো'], ['showName', 'দোকানের নাম'], ['showAddress', 'ঠিকানা'], ['showPhone', 'ফোন'], ['showEmail', 'ইমেইল'], ['showWebsite', 'ওয়েবসাইট'], ['showCustomer', 'কাস্টমারের তথ্য'], ['showCashier', 'ক্যাশিয়ারের নাম'], ['showProductId', 'পণ্যের SKU'], ['showTax', 'ভ্যাট'], ['showDiscount', 'ডিসকাউন্ট'], ['showPayment', 'পেমেন্ট পদ্ধতি'], ['showBarcode', 'ইনভয়েস বারকোড'], ['showThankYou', 'ধন্যবাদ বার্তা'], ['showFooter', 'নিচের বার্তা'], ['showExchangePolicy', 'এক্সচেঞ্জ-এর নিয়ম']];
+const toggles = [['showBin', 'BIN (মুসক নম্বর)'], ['showLogo', 'লোগো'], ['showName', 'দোকানের নাম'], ['showAddress', 'ঠিকানা'], ['showPhone', 'ফোন'], ['showEmail', 'ইমেইল'], ['showWebsite', 'ওয়েবসাইট'], ['showCustomer', 'কাস্টমারের তথ্য'], ['showCashier', 'ক্যাশিয়ারের নাম'], ['showProductId', 'পণ্যের SKU'], ['showTax', 'ভ্যাট'], ['showDiscount', 'ডিসকাউন্ট'], ['showPayment', 'পেমেন্ট পদ্ধতি'], ['showBarcode', 'ইনভয়েস বারকোড'], ['showThankYou', 'ধন্যবাদ বার্তা'], ['showFooter', 'নিচের বার্তা'], ['showExchangePolicy', 'এক্সচেঞ্জ-এর নিয়ম']];
 const sizes = [['small', 'ছোট'], ['medium', 'মাঝারি'], ['large', 'বড়']];
 
 export default function ReceiptSettings() {

@@ -1,6 +1,7 @@
 // পণ্য বদল (cash refund নেই)
 import React, { useEffect, useState } from 'react';
 import { api } from './App.jsx';
+import { printExchangeReceipt } from './receipt.js';
 import { __, tv, when } from './i18n.js';
 import { roundingFor, roundingDefaults } from './rounding.js';
 import { vatRate, vatDefaults } from './vat.js';
@@ -14,9 +15,18 @@ export default function Exchange() {
     [reps, setReps] = useState([]), [products, setProducts] = useState([]), [history, setHistory] = useState([]), [busy, setBusy] = useState(false),
     [msg, setMsg] = useState(null), [extra, setExtra] = useState('');
   const fail = e => setMsg({ t: e.message, bad: true });
+  const printReceipt = async id => {
+    setPrintingId(id);
+    try {
+      const data = await api(`/exchange/${id}/receipt`);
+      const bin = (await api('/vat-settings').catch(() => ({}))).bin || '';
+      if (!printExchangeReceipt(data, { ...receiptCfg, bin })) setMsg({ t: __('রসিদ খুলতে পপ-আপ অনুমতি দিন'), bad: true });
+    } catch (e) { fail(e); }
+    setPrintingId(null);
+  };
   const load = () => {
     api('/exchange/settings').then(setCfg).catch(fail); api('/exchange/history').then(setHistory).catch(fail); api('/products').then(setProducts).catch(fail);
-    api('/rounding-settings').then(setRule).catch(() => {}); api('/vat-settings').then(setVatRule).catch(() => {}); if (me.role === 'admin') api('/credit/settings').then(setCreditCfg).catch(() => {});
+    api('/rounding-settings').then(setRule).catch(() => {}); api('/vat-settings').then(setVatRule).catch(() => {}); api('/receipt-settings').then(setReceiptCfg).catch(() => {}); if (me.role === 'admin') api('/credit/settings').then(setCreditCfg).catch(() => {});
   };
   useEffect(() => { load(); }, []);
   const find = async () => {
@@ -105,8 +115,8 @@ export default function Exchange() {
       </>}
     </section>
     <section className="card"><h3>{__('এক্সচেঞ্জ-এর তালিকা')}</h3>
-      {!history.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr>{['এক্সচেঞ্জ নম্বর', 'ইনভয়েস', 'করেছেন', 'ফেরত', 'নতুন পণ্য', 'পার্থক্যের ব্যবস্থা', 'তারিখ'].map(h => <th key={h}>{__(h)}</th>)}</tr></thead><tbody>
-        {history.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name}</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{tv(x.credit_mode)}</td><td>{when(x.created_at)}</td></tr>)}
+      {!history.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr>{['এক্সচেঞ্জ নম্বর', 'ইনভয়েস', 'করেছেন', 'ফেরত', 'নতুন পণ্য', 'পার্থক্যের ব্যবস্থা', 'তারিখ'].map(h => <th key={h}>{__(h)}</th>)}<th>{__('রসিদ')}</th></tr></thead><tbody>
+        {history.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name}</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{tv(x.credit_mode)}</td><td>{when(x.created_at)}</td><td><button disabled={printingId === x.id} onClick={() => printReceipt(x.id)}>{printingId === x.id ? '...' : __('🖨 রসিদ')}</button></td></tr>)}
       </tbody></table></div>}
     </section>
     {me.role === 'admin' && <section className="card form-card"><h3>{__('এক্সচেঞ্জ-এর সেটিং')}</h3>

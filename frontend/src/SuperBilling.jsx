@@ -1,6 +1,7 @@
 // Super Admin: payment অনুমোদন, plan আর bKash/Nagad নম্বর
 import { useEffect, useState } from 'react';
 import { __, tv } from './i18n.js';
+import { ConfirmModal, PromptModal } from './Modal.jsx';
 
 const money = n => __('৳') + Number(n).toLocaleString('en-IN');
 const STATUS = { pending: 'অনুমোদনের অপেক্ষায়', approved: 'অনুমোদিত', rejected: 'বাতিল হয়েছে' };
@@ -8,14 +9,9 @@ const NEW_PLAN = { name: '', price: '', days: '30' };
 
 export function Payments({ api, say, when, payments, reload }) {
   const [busy, setBusy] = useState(false);
-  const decide = async (p, approve) => {
-    let note;
-    if (approve) {
-      if (!confirm(__('{0} account-এ টাকা মিলিয়ে দেখেছেন?', [tv(p.method)]) + `\n${p.shop} · ${money(p.amount)} · ${p.trx_id}`)) return;
-    } else {
-      note = prompt(__('বাতিলের কারণ (দোকান দেখতে পাবে)'), '');
-      if (note === null) return;
-    }
+  const [approvePay, setApprovePay] = useState(null);
+  const [rejectPay, setRejectPay] = useState(null);
+  const decide = async (p, approve, note) => {
     setBusy(true);
     try { await api(`/payments/${p.id}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body: note ? { note: note.slice(0, 200) } : {} }); say(__(approve ? 'অনুমোদন হয়েছে' : 'বাতিল করা হয়েছে')); }
     catch (e) { say(e.message, true); }
@@ -25,8 +21,14 @@ export function Payments({ api, say, when, payments, reload }) {
   return <><h3>Payment ({__('অপেক্ষায় {0}টি', [waiting])})</h3>
     {!payments.length ? <p>{__('এখনো কোনো জমা নেই')}</p> : <div className="scroll"><table><thead><tr>{['সময়', 'দোকান', 'Plan', 'টাকা', 'মাধ্যম', 'Transaction ID', 'অবস্থা'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
       {payments.map(p => <tr key={p.id}><td>{when(p.created_at)}</td><td><b>{p.shop}</b><br />{p.shop_name}</td><td>{p.plan_name} ({__('{0} দিন', [p.days])})</td><td>{money(p.amount)}</td><td>{tv(p.method)}<br />{p.sender}</td><td><b>{p.trx_id}</b></td><td className={'st-' + p.status}>{__(STATUS[p.status])}{p.note && <><br /><small>{p.note}</small></>}</td>
-        <td className="acts">{p.status === 'pending' && <><button disabled={busy} onClick={() => decide(p, true)}>{__('অনুমোদন')}</button> <button disabled={busy} onClick={() => decide(p, false)}>{__('বাতিল')}</button></>}</td></tr>)}
-    </tbody></table></div>}</>;
+        <td className="acts">{p.status === 'pending' && <><button disabled={busy} onClick={() => setApprovePay(p)}>{__('অনুমোদন')}</button> <button disabled={busy} onClick={() => setRejectPay(p)}>{__('বাতিল')}</button></>}</td></tr>)}
+    </tbody></table></div>}
+    <ConfirmModal open={!!approvePay} title={__('পেমেন্ট অনুমোদন')} confirmLabel={__('অনুমোদন')}
+      message={approvePay ? __('{0} account-এ টাকা মিলিয়ে দেখেছেন?', [tv(approvePay.method)]) + `\n${approvePay.shop} · ${money(approvePay.amount)} · ${approvePay.trx_id}` : ''}
+      onConfirm={() => { const p = approvePay; setApprovePay(null); decide(p, true); }} onClose={() => setApprovePay(null)} />
+    <PromptModal open={!!rejectPay} title={__('পেমেন্ট বাতিল')} initial={{}} submitLabel={__('বাতিল করুন')}
+      fields={[{ key: 'note', label: __('বাতিলের কারণ (দোকান দেখতে পাবে)'), type: 'textarea' }]}
+      onSubmit={vals => { const p = rejectPay; setRejectPay(null); decide(p, false, vals.note); }} onClose={() => setRejectPay(null)} /></>;
 }
 
 function PlanRow({ plan, save }) {
@@ -56,10 +58,13 @@ export function Plans({ api, say }) {
 
 export function Expiry({ api, say, shop, reload }) {
   const [date, setDate] = useState('');
+  const [confirmExpiry, setConfirmExpiry] = useState(undefined); // undefined=closed, null=lifetime, date string=date
   const set = async expiresOn => {
-    if (!confirm(__('{0} দোকানের মেয়াদ বদলাবেন?', [shop.name]))) return;
     try { await api(`/shops/${shop.id}/subscription`, { method: 'PUT', body: { expiresOn } }); say(__('সেভ হয়েছে')); await reload(); }
     catch (e) { say(e.message, true); }
   };
-  return <><h4>{__('মেয়াদ')}: {shop.name} ({shop.code})</h4><div className="superform"><input type="date" aria-label={__('মেয়াদ')} min="2000-01-01" max="2099-12-31" value={date} onChange={e => setDate(e.target.value)} /><button disabled={!date} onClick={() => set(date)}>{__('এই তারিখ পর্যন্ত')}</button><button onClick={() => set(null)}>{__('আজীবন')}</button></div></>;
+  return <><h4>{__('মেয়াদ')}: {shop.name} ({shop.code})</h4><div className="superform"><input type="date" aria-label={__('মেয়াদ')} min="2000-01-01" max="2099-12-31" value={date} onChange={e => setDate(e.target.value)} /><button disabled={!date} onClick={() => setConfirmExpiry(date)}>{__('এই তারিখ পর্যন্ত')}</button><button onClick={() => setConfirmExpiry(null)}>{__('আজীবন')}</button></div>
+  <ConfirmModal open={confirmExpiry !== undefined} title={__('মেয়াদ বদলান')} confirmLabel={__('বদলান')}
+    message={__('{0} দোকানের মেয়াদ বদলাবেন?', [shop.name])}
+    onConfirm={() => { const v = confirmExpiry; setConfirmExpiry(undefined); set(v); }} onClose={() => setConfirmExpiry(undefined)} /></>;
 }
