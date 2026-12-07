@@ -63,6 +63,15 @@ export function receiptHtml(r, lines, total, vat, disc, settings = {}) {
     try { const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); JsBarcode(node, String(r.invoice), { format: 'CODE128', displayValue: false, width: 1, height: 30, margin: 0 }); barcode = `<div class="barcode">${node.outerHTML}<small>${esc(r.invoice)}</small></div>`; } catch {}
   }
   const items = lines.map(l => `<div class="item"><b>${esc(l.p.name)}</b>${s.showProductId ? `<small>${esc(l.p.sku || l.p.id)}</small>` : ''}<div class="line"><span>${l.qty} × ${num(l.p.price)}</span><span>${num(l.p.price * l.qty)}</span></div></div>`).join('');
+  // পেমেন্টের তথ্য: Sell.jsx পেমেন্টের পর method/paid সেটিংসে পাঠায়, আর
+  // রিপ্রিন্ট/রিপোর্ট r-এ পাঠায়। দুই জায়গা থেকেই পড়া হয়, যাতে রসিদে
+  // মাধ্যম সবসময় থাকে আর পরিশোধের ঘরে সর্বমোট নয়, ক্রেতার দেওয়া
+  // নগদ টাকাটাই দেখায়। r.paid না থাকলে আগের মতো সর্বমোটে ফিরে যাওয়া হতো।
+  const method = r.method || settings.method || '';
+  let tendered = Number(r.paid ?? settings.paid ?? settings.tender ?? total);
+  if (method === 'cash') tendered = Math.max(0, tendered - Number(r.gift || 0) - Number(r.creditUsed || r.creditUse || 0));
+  const change = Number(r.change ?? settings.change ?? Math.max(0, tendered - total));
+  const due = Number(r.due ?? settings.due ?? Math.max(0, total - tendered));
   const policyText = lines_(String(receiptText(s, 'exchangePolicyText') || '').replaceAll('{days}', String(s.exchangeDays ?? 5)));
   const noRefundText = receiptText(s, 'exchangeNoRefundText');
   const policy = s.showExchangePolicy && (policyText || text(noRefundText) || text(s.exchangeClosingText))
@@ -80,10 +89,10 @@ export function receiptHtml(r, lines, total, vat, disc, settings = {}) {
     + (s.showTax && Number(vat) > 0 ? row(__('ভ্যাট'), num(vat)) : '')
     + (rounding ? row(__('রাউন্ডিং'), (rounding > 0 ? '+' : '-') + num(Math.abs(rounding))) : '')
     + row(__('সর্বমোট'), '৳' + num(total), 'total')
-    + (s.showPayment && r.method ? row(__('মাধ্যম'), tv(r.method)) : '')
-    + row(__('পরিশোধ'), num(r.paid ?? total))
-    + (r.change > 0 ? row(__('ফেরত টাকা'), num(r.change)) : '')
-    + (r.due > 0 ? row(__('বাকি'), num(r.due)) : '')
+    + (s.showPayment && method ? row(__('মাধ্যম'), tv(method)) : '')
+    + row(method === 'cash' ? __('ক্রেতার দেওয়া টাকা') : __('পরিশোধ'), '৳' + num(tendered))
+    + (change > 0 ? row(__('ফেরত টাকা'), '৳' + num(change)) : '')
+    + (due > 0 ? row(__('বাকি'), '৳' + num(due)) : '')
     + (Number(r.pointsRedeemed) > 0 ? row(__('ভাঙানো পয়েন্ট'), r.pointsRedeemed) : '')
     + (Number(r.pointsEarned) > 0 ? row(__('অর্জিত পয়েন্ট'), r.pointsEarned) : '')
     + (r.pointsBalance != null ? row(__('মোট পয়েন্ট'), r.pointsBalance) : '')
