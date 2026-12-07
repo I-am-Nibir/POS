@@ -33,7 +33,7 @@ export default function VatSettings() {
     <label className="check"><input type="checkbox" checked={f.enabled} onChange={e => set({ enabled: e.target.checked })} />{__('বিক্রিতে ভ্যাট যোগ হবে')}</label>
     <p className="mut">{f.enabled ? __('নিচের তালিকার বাইরে সব পণ্যের দামের সাথে এই হারে ভ্যাট যোগ হবে।') : __('ভ্যাট বন্ধ আছে। কোনো বিলে ভ্যাট যোগ হবে না।')}</p>
     <label>{__('ভ্যাটের হার (%)')}<input type="number" min="0" max="100" step="0.01" value={f.rate} onChange={e => set({ rate: e.target.value })} /></label>
-    <label>BIN (NBR){__(' — মুসক নিবন্ধন নম্বর')}<input maxLength={30} placeholder="000000000-0000" value={f.bin || ''} onChange={e => set({ bin: e.target.value })} /></label>
+    <label>{__('BIN (NBR)')}{__(' — মুসক নিবন্ধন নম্বর')}<input maxLength={30} placeholder="000000000-0000" value={f.bin || ''} onChange={e => set({ bin: e.target.value })} /></label>
     <label className="check"><input type="checkbox" checked={!!f.inclusive} onChange={e => set({ inclusive: e.target.checked })} />{__('দামে ভ্যাট ধরা আছে (inclusive) — হিসাব এখনো exclusive-ই থাকে, শুধু সংরক্ষণ করা হয়')}</label>
     <h3>{__('ভ্যাটের বাইরের পণ্য')}</h3>
     <div className="inline"><input list="vat-skus" aria-label={__('পণ্যের SKU বা বারকোড')} placeholder={__('পণ্যের SKU বা বারকোড')} value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} /><button type="button" disabled={!code.trim()} onClick={add}>{__('যোগ করুন')}</button></div>

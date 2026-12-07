@@ -18,7 +18,7 @@ export function Payments({ api, say, when, payments, reload }) {
     await reload(); setBusy(false);
   };
   const waiting = payments.filter(p => p.status === 'pending').length;
-  return <><h3>Payment ({__('অপেক্ষায় {0}টি', [waiting])})</h3>
+  return <><h3>{__('পেমেন্ট')} ({__('অপেক্ষায় {0}টি', [waiting])})</h3>
     {!payments.length ? <p>{__('এখনো কোনো জমা নেই')}</p> : <div className="scroll"><table><thead><tr>{['সময়', 'দোকান', 'Plan', 'টাকা', 'মাধ্যম', 'Transaction ID', 'অবস্থা'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
       {payments.map(p => <tr key={p.id}><td>{when(p.created_at)}</td><td><b>{p.shop}</b><br />{p.shop_name}</td><td>{p.plan_name} ({__('{0} দিন', [p.days])})</td><td>{money(p.amount)}</td><td>{tv(p.method)}<br />{p.sender}</td><td><b>{p.trx_id}</b></td><td className={'st-' + p.status}>{__(STATUS[p.status])}{p.note && <><br /><small>{p.note}</small></>}</td>
         <td className="acts">{p.status === 'pending' && <><button disabled={busy} onClick={() => setApprovePay(p)}>{__('অনুমোদন')}</button> <button disabled={busy} onClick={() => setRejectPay(p)}>{__('বাতিল')}</button></>}</td></tr>)}
@@ -48,7 +48,7 @@ export function Plans({ api, say }) {
   const add = async e => { e.preventDefault(); if (await run(() => api('/plans', { method: 'POST', body: { name: f.name, price: Number(f.price), days: Number(f.days) } }), __('সেভ হয়েছে'))) setF(NEW_PLAN); };
   const field = (k, label, props) => <input required placeholder={label} aria-label={label} {...props} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />;
   const bill = (k, label) => <label>{label}<input inputMode="numeric" maxLength={11} placeholder="01XXXXXXXXX" value={billing[k]} onChange={e => setBilling({ ...billing, [k]: e.target.value })} /></label>;
-  return <><h3>Plan</h3>
+  return <><h3>{__('Plan')}</h3>
     {!!plans.length && <div className="scroll"><table><thead><tr>{['নাম', 'দাম', 'মেয়াদ (দিন)', 'অবস্থা'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>{plans.map(p => <PlanRow key={p.id} plan={p} save={save} />)}</tbody></table></div>}
     <form className="superform" onSubmit={add}>{field('name', __('Plan-এর নাম'), { maxLength: 60 })}{field('price', __('দাম'), { type: 'number', min: 1, step: '0.01' })}{field('days', __('মেয়াদ (দিন)'), { type: 'number', min: 1, max: 3650 })}<button>{__('Plan যোগ করুন')}</button></form>
     <h3>{__('টাকা নেওয়ার নম্বর')}</h3>

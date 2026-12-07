@@ -45,7 +45,7 @@ export default function Subscription({ onChange }) {
             </ol>
             <label>{__('কোন মাধ্যমে পাঠালেন')}<select value={method} onChange={e => setF({ ...f, method: e.target.value })}>{methods.map(m => <option key={m} value={m}>{tv(m)}</option>)}</select></label>
             <label>{__('যে নম্বর থেকে পাঠালেন')}<input required inputMode="numeric" pattern="01[3-9][0-9]{8}" maxLength={11} placeholder="01XXXXXXXXX" value={f.sender} onChange={e => setF({ ...f, sender: e.target.value })} /></label>
-            <label>Transaction ID<input required pattern="\s*[A-Za-z0-9]{6,30}\s*" autoCapitalize="characters" value={f.trxId} onChange={e => setF({ ...f, trxId: e.target.value })} /></label>
+            <label>{__('Transaction ID')}<input required pattern="\s*[A-Za-z0-9]{6,30}\s*" autoCapitalize="characters" value={f.trxId} onChange={e => setF({ ...f, trxId: e.target.value })} /></label>
             <button disabled={busy}>{__('Payment জমা দিন')}</button>
           </form>}
       <h3>{__('আগের payment')}</h3>

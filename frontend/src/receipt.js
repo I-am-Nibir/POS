@@ -1,6 +1,6 @@
 // রসিদ: প্রিন্ট আর setting পাতার নমুনা দুটোই এই একই HTML থেকে আসে
 import JsBarcode from 'jsbarcode';
-import { __, tv } from './i18n.js';
+import { __, tv, when, lang } from './i18n.js';
 
 export const receiptDefaults = {
   paper: '80', printMode: 'manual', name: 'Dokan POS', address: '', phone: '', email: '', website: '', logo: '', logoSize: 'large', nameSize: 'small', bin: '', showBin: false,
@@ -10,6 +10,15 @@ export const receiptDefaults = {
   exchangeNoRefundText: 'NO RETURN – NO REFUND.', exchangeClosingText: '',
 };
 const LOGO = { small: ['40%', 14], medium: ['65%', 24], large: ['100%', 38] }; // [প্রস্থ, সর্বোচ্চ উচ্চতা mm]
+// Receipt defaults ship in English. When the shop never customised a text
+// (stored value still equals the English default), show the Bangla text in
+// Bangla mode at print time; customised text is always shown as stored.
+const BN_RECEIPT_DEFAULTS = {
+  thankYou: 'কেনাকাটার জন্য ধন্যবাদ!',
+  exchangePolicyText: '1. কেনার {days} দিনের মধ্যে এক্সচেঞ্জ করা যাবে।\n2. পণ্য অব্যবহৃত ও আসল অবস্থায় থাকতে হবে।\n3. নষ্ট, ব্যবহৃত বা বদলানো পণ্য এক্সচেঞ্জ করা যাবে না।\n4. আসল রসিদ বা ইনভয়েস লাগবে।\n5. উপরের শর্ত মেনে আংশিক ও সম্পূর্ণ এক্সচেঞ্জ করা যাবে।',
+  exchangeNoRefundText: 'ফেরত নেই – টাকা ফেরত নেই।'
+};
+const receiptText = (s, k) => (lang === 'bn' && (s[k] === undefined || s[k] === receiptDefaults[k]) ? BN_RECEIPT_DEFAULTS[k] : (s[k] ?? receiptDefaults[k]));
 const NAME = { small: 13, medium: 16, large: 20 };
 
 export const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,13 +26,17 @@ const text = x => String(x ?? '').trim();
 const lines_ = x => esc(text(x)).replace(/\n/g, '<br>');
 const num = n => Number(n || 0).toFixed(2);
 const row = (k, v, cls = '') => `<div class="line ${cls}"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
-const stamp = v => (v ? new Date(String(v).replace(' ', 'T') + (/Z$/.test(v) ? '' : 'Z')) : new Date()).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+const stamp = v => when(v || new Date().toISOString());
 
 export function receiptCss(s) {
   const paper = s.paper === '58' ? 58 : 80, side = paper === 58 ? 5 : 4;
   const [w, h] = LOGO[s.logoSize] || LOGO.large;
+  // Same robust stack as the app: bundled Inter/Hind Siliguri/Noto Sans
+  // Bengali when online (see the <link> in receiptHtml), system Bengali
+  // fonts (SolaimanLipi/Nirmala UI) when offline.
+  const fontStack = `Inter,"Hind Siliguri","Noto Sans Bengali","SolaimanLipi",system-ui,-apple-system,"Segoe UI","Nirmala UI",sans-serif`;
   return `@page{size:${paper}mm 297mm;margin:0}*{box-sizing:border-box;margin:0;padding:0}html{background:#fff}
-body{font:12px/1.4 Arial,"Noto Sans Bengali",sans-serif;width:${paper}mm;margin:0 auto;padding:3mm ${side}mm 5mm;color:#000;background:#fff;overflow-wrap:anywhere}
+body{font:12px/1.4 ${fontStack};width:${paper}mm;margin:0 auto;padding:3mm ${side}mm 5mm;color:#000;background:#fff;overflow-wrap:anywhere}
 .c{text-align:center}.logo{display:block;width:${w};max-height:${h}mm;object-fit:contain;margin:0 auto 4px}
 .name{font-size:${NAME[s.nameSize] || NAME.small}px;font-weight:700;line-height:1.25}.contact{font-size:11px}
 hr{border:0;border-top:1px dashed #000;margin:6px 0}.line{display:flex;justify-content:space-between;gap:8px}.line span:last-child{text-align:right}
@@ -50,12 +63,13 @@ export function receiptHtml(r, lines, total, vat, disc, settings = {}) {
     try { const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); JsBarcode(node, String(r.invoice), { format: 'CODE128', displayValue: false, width: 1, height: 30, margin: 0 }); barcode = `<div class="barcode">${node.outerHTML}<small>${esc(r.invoice)}</small></div>`; } catch {}
   }
   const items = lines.map(l => `<div class="item"><b>${esc(l.p.name)}</b>${s.showProductId ? `<small>${esc(l.p.sku || l.p.id)}</small>` : ''}<div class="line"><span>${l.qty} × ${num(l.p.price)}</span><span>${num(l.p.price * l.qty)}</span></div></div>`).join('');
-  const policyText = lines_(String(s.exchangePolicyText || '').replaceAll('{days}', String(s.exchangeDays ?? 5)));
-  const policy = s.showExchangePolicy && (policyText || text(s.exchangeNoRefundText) || text(s.exchangeClosingText))
-    ? `<hr><section class="policy"><h4>${esc(__('এক্সচেঞ্জ-এর নিয়ম'))}</h4>${policyText ? `<div>${policyText}</div>` : ''}${text(s.exchangeNoRefundText) ? `<div class="c"><b>${lines_(s.exchangeNoRefundText)}</b></div>` : ''}${text(s.exchangeClosingText) ? `<div class="c">${lines_(s.exchangeClosingText)}</div>` : ''}</section>` : '';
-  const thanks = s.showThankYou && text(s.thankYou) ? `<div class="c thanks">${lines_(s.thankYou)}</div>` : '';
+  const policyText = lines_(String(receiptText(s, 'exchangePolicyText') || '').replaceAll('{days}', String(s.exchangeDays ?? 5)));
+  const noRefundText = receiptText(s, 'exchangeNoRefundText');
+  const policy = s.showExchangePolicy && (policyText || text(noRefundText) || text(s.exchangeClosingText))
+    ? `<hr><section class="policy"><h4>${esc(__('এক্সচেঞ্জ-এর নিয়ম'))}</h4>${policyText ? `<div>${policyText}</div>` : ''}${text(noRefundText) ? `<div class="c"><b>${lines_(noRefundText)}</b></div>` : ''}${text(s.exchangeClosingText) ? `<div class="c">${lines_(s.exchangeClosingText)}</div>` : ''}</section>` : '';
+  const thanks = s.showThankYou && text(receiptText(s, 'thankYou')) ? `<div class="c thanks">${lines_(receiptText(s, 'thankYou'))}</div>` : '';
   const footer = s.showFooter && text(s.footer) ? `<div class="c footer">${lines_(s.footer)}</div>` : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.invoice)}</title><style>${receiptCss(s)}</style></head><body>${receiptHeader(s)}<hr>`
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.invoice)}</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>${receiptCss(s)}</style></head><body>${receiptHeader(s)}<hr>`
     + row(__('ইনভয়েস'), r.invoice) + row(__('তারিখ'), stamp(r.created_at))
     + (r.status && r.status !== 'completed' ? row(__('অবস্থা'), tv(r.status)) : '')
     + (s.showCustomer ? row(__('কাস্টমার'), r.customer || __('খুচরা ক্রেতা')) : '')
@@ -109,7 +123,7 @@ export function exchangeReceiptHtml(data, settings = {}) {
     ...(returnedItems || []).map(it => `<div class="item"><b>${esc(it.name)}</b><div class="line"><span>−${it.qty} × ${num(it.unitValue)}</span><span>−${num(it.qty * it.unitValue)}</span></div></div>`),
     ...(replacements || []).map(it => `<div class="item"><b>${esc(it.name)}</b><div class="line"><span>${it.qty} × ${num(it.unitPrice)}</span><span>${num(it.qty * it.unitPrice)}</span></div></div>`)
   ].join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(exchange.code)}</title><style>${receiptCss(s)}</style></head><body>${receiptHeader(s)}<hr>`
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(exchange.code)}</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>${receiptCss(s)}</style></head><body>${receiptHeader(s)}<hr>`
     + row(__('এক্সচেঞ্জ নম্বর'), exchange.code) + row(__('তারিখ'), stamp(exchange.createdAt))
     + row(__('ইনভয়েস'), sale.invoice) + row(__('কাস্টমার'), sale.customer || __('খুচরা ক্রেতা'))
     + (exchange.processedBy ? row(__('করেছেন'), exchange.processedBy) : '')

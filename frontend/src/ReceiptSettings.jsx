@@ -1,7 +1,7 @@
 // রসিদের setting; ডান পাশের নমুনাই আসল প্রিন্ট
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './App.jsx';
-import { __ } from './i18n.js';
+import { __, lang } from './i18n.js';
 import { receiptDefaults, receiptHtml } from './receipt.js';
 import { prepareLogo } from './logo.js';
 
@@ -15,7 +15,7 @@ export default function ReceiptSettings() {
   const html = useMemo(() => s && receiptHtml(
     { invoice: 'INV-DEMO-0001', cashier: 'admin', method: 'cash', paid: 800, change: 100 },
     [{ p: { name: __('নমুনা পণ্য ১'), sku: 'SKU-001', price: 500 }, qty: 1 }, { p: { name: __('নমুনা পণ্য ২'), sku: 'SKU-002', price: 125 }, qty: 2 }],
-    700, 0, 50, { ...s, name: s.name || __('দোকানের নাম') }), [s]);
+    700, 0, 50, { ...s, name: s.name || __('দোকানের নাম') }), [s, lang]);
   if (!s) return <p>{msg ? msg.t : __('লোড হচ্ছে...')}</p>;
 
   const change = (k, v) => { setS(x => ({ ...x, [k]: v })); setMsg(null); };

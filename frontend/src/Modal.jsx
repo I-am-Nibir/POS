@@ -4,8 +4,9 @@
 //        <Modal open title onClose>children</Modal>  + <NoticeModal open message kind onClose />
 import { useState, useEffect } from 'react';
 import { __ } from './i18n.js';
+import { X } from 'lucide-react';
 
-export function Modal({ open, title, onClose, children, wide }) {
+export function Modal({ open, title, onClose, children, wide, dlgClass }) {
   useEffect(() => {
     if (!open) return;
     const k = e => { if (e.key === 'Escape' && onClose) onClose(); };
@@ -14,19 +15,22 @@ export function Modal({ open, title, onClose, children, wide }) {
   }, [open, onClose]);
   if (!open) return null;
   return <div className="mdl" role="dialog" aria-modal="true" aria-label={title || ''} onClick={onClose}>
-    <div className="dlg" style={wide ? { maxWidth: 720 } : { maxWidth: 420 }} onClick={e => e.stopPropagation()}>
-      <div className="dh"><b>{title}</b><button type="button" aria-label={__('বন্ধ')} onClick={onClose}>✕</button></div>
+    <div className={'dlg' + (dlgClass ? ' ' + dlgClass : '')} style={wide ? { maxWidth: 720 } : { maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+      <div className="dh"><b>{title}</b><button type="button" aria-label={__('বন্ধ')} onClick={onClose}><X size={16} /></button></div>
       <div className="pb" style={{ display: 'block' }}>{children}</div>
     </div>
   </div>;
 }
 
-export function ConfirmModal({ open, title, message, confirmLabel, danger, busy, onConfirm, onClose }) {
-  return <Modal open={open} title={title || __('নিশ্চিত করুন')} onClose={onClose}>
+// variant: 'warn' gives an amber confirm button + amber top border, so a
+// due-collect confirmation no longer looks like an ordinary green submit.
+export function ConfirmModal({ open, title, message, confirmLabel, danger, variant, busy, onConfirm, onClose }) {
+  const cls = variant === 'warn' ? 'b-warn' : danger ? 'b-void' : 'b-pay';
+  return <Modal open={open} title={title || __('নিশ্চিত করুন')} onClose={onClose} dlgClass={variant === 'warn' ? 'warn' : ''}>
     <p style={{ margin: '0 0 14px', whiteSpace: 'pre-wrap' }}>{message}</p>
     <div className="df" style={{ border: 0, padding: 0 }}>
       <button type="button" onClick={onClose}>{__('বাতিল')}</button>
-      <button type="button" className={danger ? 'b-void' : 'b-pay'} disabled={busy} onClick={onConfirm}>
+      <button type="button" className={cls} disabled={busy} onClick={onConfirm}>
         {busy ? <span className="spin" aria-hidden="true" /> : null}{confirmLabel || __('নিশ্চিত করুন')}
       </button>
     </div>

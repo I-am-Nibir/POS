@@ -6,16 +6,23 @@
  "scripts": {
   "dev": "vite",
   "build": "vite build",
-  "test": "vitest run"
+  "test": "vitest run",
+  "i18n:audit": "node scripts/i18n-audit.mjs"
  },
  "dependencies": {
+  "@fontsource/hind-siliguri": "^5.3.1",
+  "@fontsource/inter": "^5.3.1",
+  "@fontsource/noto-sans-bengali": "^5.3.1",
   "jsbarcode": "^3.11.6",
   "lucide-react": "^1.78.0",
   "react": "^18.3.1",
   "react-dom": "^18.3.1"
  },
  "devDependencies": {
+  "@testing-library/jest-dom": "^6.9.1",
+  "@testing-library/react": "^14.3.1",
   "@vitejs/plugin-react": "^4.3.1",
+  "jsdom": "^31.0.1",
   "vite": "^5.4.0",
   "vitest": "^2.1.9"
  }
