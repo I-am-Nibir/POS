@@ -33,7 +33,8 @@ export function ConfirmModal({ open, title, message, confirmLabel, danger, busy,
   </Modal>;
 }
 
-// fields: [{key,label,type:'text'|'number'|'password'|'textarea',placeholder,required,min,step}]
+// fields: [{key,label,type:'text'|'number'|'password'|'textarea',placeholder,required,min,step,validate}]
+// validate: optional fn(value) -> '' when ok, or an error message string to show inline.
 export function PromptModal({ open, title, fields = [], initial = {}, submitLabel, onSubmit, onClose }) {
   const [vals, setVals] = useState(initial);
   const [err, setErr] = useState('');
@@ -41,6 +42,7 @@ export function PromptModal({ open, title, fields = [], initial = {}, submitLabe
   if (!open) return null;
   const submit = () => {
     for (const f of fields) {
+      if (f.validate) { const m = f.validate(vals[f.key]); if (m) { setErr(m); return; } }
       if (f.required && !String(vals[f.key] ?? '').trim()) { setErr(__('এই ঘরটি পূরণ করুন')); return; }
       if (f.minLength && String(vals[f.key] || '').length < f.minLength) { setErr(__('কমপক্ষে {0} অক্ষর লিখুন', [f.minLength])); return; }
     }

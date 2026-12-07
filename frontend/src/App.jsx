@@ -3,7 +3,7 @@ import { rl, tv, srv, lang, setLang, onLangChange } from './i18n.js';
 import { adoptOldStorage } from './store.js';
 import { useState, useEffect } from 'react';
 import { receipt } from './receipt.js';
-import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard, Coins, Percent, FileText, ClipboardList, ClipboardCheck, PieChart, BookOpen, Type } from 'lucide-react';
+import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard, Coins, Percent, FileText, ClipboardList, ClipboardCheck, PieChart, BookOpen, Type, Settings } from 'lucide-react';
 import { Customers, Stock, Finance } from './Extra.jsx';
 import SellPOS from './Sell.jsx';
 import Dash from './Dash.jsx';
@@ -94,7 +94,10 @@ export default function App() {
   const [fontSize, setFontSize] = useState(() => localStorage.getItem('fontSize') === 'large' ? 'large' : 'normal');
   const [custDetailId, setCustDetailId] = useState(null);
   useEffect(() => onLangChange(() => setLangVersion(v => v + 1)), []);
-  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab), stock: ['po','ledger','stocktake'].includes(tab) }));
+  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab), stock: ['po','ledger','stocktake'].includes(tab), reports: ['rep2','p1rep'].includes(tab), admin: ['audit','receipt','vat','rounding','users'].includes(tab) }));
+  // v15.3: navigating to a child tab from anywhere (e.g. Dash shortcuts) opens its parent group
+  const GROUP_TABS = { customers:['cust','loyalty'], stock:['po','ledger','stocktake'], finance:['accounts','exchange'], reports:['rep2','p1rep'], admin:['audit','receipt','vat','rounding','users'] };
+  useEffect(() => { const g = Object.keys(GROUP_TABS).find(k => GROUP_TABS[k].includes(tab)); if (g) setExpanded(x => x[g] ? x : ({ ...x, [g]: true })); }, [tab]);
   const [sub, setSub] = useState(null);
   const gotSub = s => { saveSub(s); setSub(s); };
   useEffect(() => {
@@ -116,16 +119,11 @@ export default function App() {
     { id:'products', label:__("পণ্য"), icon:Package, show:mgr },
     { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:__("কাস্টমার তালিকা"),icon:UserRound,show:true},{id:'loyalty',label:__("রিওয়ার্ড পয়েন্ট"),icon:Trophy,show:user.role==='admin'}] },
     { id:'stock', label:__("স্টক/সাপ্লায়ার"), icon:Boxes, show:mgr, children:[{id:'po',label:__("পারচেজ অর্ডার"),icon:ClipboardList,show:mgr},{id:'ledger',label:__("সাপ্লায়ার লেজার"),icon:BookOpen,show:mgr},{id:'stocktake',label:__("স্টকটেক"),icon:ClipboardCheck,show:mgr}] },
-    { id:'p1rep', label:__("উন্নত রিপোর্ট"), icon:PieChart, show:mgr },
-    { id:'audit', label:__("অডিট লগ"), icon:FileText, show:user.role==='admin' },
+    { id:'reports', label:__("রিপোর্ট"), icon:BarChart3, show:mgr, children:[{id:'rep2',label:__("সাধারণ রিপোর্ট"),icon:BarChart3,show:mgr},{id:'p1rep',label:__("উন্নত রিপোর্ট"),icon:PieChart,show:mgr}] },
     { id:'finance', label:__("হিসাব"), icon:Wallet, show:mgr, children:[{id:'accounts',label:__("লাভ ও খরচ"),icon:CreditCard,show:mgr},{id:'exchange',label:__("পণ্য বদল"),icon:ArrowLeftRight,show:mgr}] },
     { id:'promo', label:__("কুপন/গিফট"), icon:Tag, show:mgr },
     { id:'labels', label:__("লেবেল"), icon:Printer, show:mgr },
-    { id:'rep2', label:__("রিপোর্ট"), icon:BarChart3, show:mgr },
-    { id:'users', label:__("ইউজার"), icon:ShieldCheck, show:user.role==='admin' },
-    { id:'receipt', label:__("রসিদের সেটিং"), icon:Printer, show:user.role==='admin' },
-    { id:'vat', label:__("ভ্যাট"), icon:Percent, show:user.role==='admin' },
-    { id:'rounding', label:__("রাউন্ডিং"), icon:Coins, show:user.role==='admin' },
+    { id:'admin', label:__("অ্যাডমিন প্যানেল"), icon:Settings, show:user.role==='admin', children:[{id:'audit',label:__("অডিট লগ"),icon:FileText,show:user.role==='admin'},{id:'receipt',label:__("রসিদের সেটিং"),icon:Printer,show:user.role==='admin'},{id:'vat',label:__("ভ্যাট"),icon:Percent,show:user.role==='admin'},{id:'rounding',label:__("রাউন্ডিং"),icon:Coins,show:user.role==='admin'},{id:'users',label:__("ইউজার"),icon:ShieldCheck,show:user.role==='admin'}] },
     { id:'sub', label:__("সাবস্ক্রিপশন"), icon:CreditCard, show:user.role==='admin' }
   ];
   const allNav = NAV.flatMap(n => [n,...(n.children||[])]);

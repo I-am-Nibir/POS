@@ -77,6 +77,33 @@ describe('বিক্রি, স্টক, কাস্টমার, loyalty, s
     await s.expect(409, 'POST', '/api/customers', { token: t.cashier, body: { name: 'Karim', phone: '01800000000' } });
     assert.ok((await s.get('/api/customers', t.cashier)).some(c => c.name === 'Rahim'));
   });
+  test('নতুন কাস্টমারে ফোন বাধ্যতামূলক ও সঠিক হতে হবে', async () => {
+    assert.equal((await s.expect(400, 'POST', '/api/customers', { token: t.cashier, body: { name: 'NoPhone' } })).error, 'Phone number is required');
+    assert.equal((await s.expect(400, 'POST', '/api/customers', { token: t.cashier, body: { name: 'EmptyPhone', phone: '   ' } })).error, 'Phone number is required');
+    for (const bad of ['12345', '01234567890', '0171234567', '017123456789', '+8801212345678', 'abc']) {
+      assert.equal((await s.expect(400, 'POST', '/api/customers', { token: t.cashier, body: { name: 'BadPhone', phone: bad } })).error, 'Enter a valid phone number');
+    }
+    // +880 form ও স্পেস/ড্যাশ দেওয়া নম্বর 01... আকারে জমা হয়
+    const a = await s.post('/api/customers', { name: 'Plus880', phone: '+880 191-1111 111' }, t.cashier);
+    assert.equal((await s.customerRow(a.id)).phone, '01911111111');
+    const b = await s.post('/api/customers', { name: 'Spaced', phone: '0161 222-2222' }, t.cashier);
+    assert.equal((await s.customerRow(b.id)).phone, '01612222222');
+    await s.expect(409, 'POST', '/api/customers', { token: t.cashier, body: { name: 'DupPlus880', phone: '+8801911111111' } });
+  });
+  test('কাস্টমার এডিটে ফোন ঐচ্ছিক, তবে দিলে সঠিক হতে হবে', async () => {
+    const c = await s.customer();
+    const before = await s.customerRow(c);
+    await s.put(`/api/customers/${c}`, { name: 'Renamed' }, t.manager);
+    assert.equal((await s.customerRow(c)).phone, before.phone); // ফোন না দিলে আগেরটাই থাকে
+    assert.equal((await s.expect(400, 'PUT', `/api/customers/${c}`, { token: t.manager, body: { phone: '12345' } })).error, 'Enter a valid phone number');
+    await s.put(`/api/customers/${c}`, { phone: '+880 155-555-5555' }, t.manager);
+    assert.equal((await s.customerRow(c)).phone, '01555555555');
+    await s.put(`/api/customers/${c}`, { phone: null }, t.manager);
+    assert.equal((await s.customerRow(c)).phone, null); // ফোন মুছে ফেলা যায়
+    await s.put(`/api/customers/${c}`, { name: 'RenamedAgain' }, t.manager); // ফোন ছাড়া পুরনো কাস্টমার এডিট করা যায়
+    assert.equal((await s.customerRow(c)).name, 'RenamedAgain');
+    assert.equal((await s.customerRow(c)).phone, null);
+  });
   test('loyalty point অর্জন, খরচ ও ledger', async () => {
     const p = await s.product({ price: 1000 }), c = await s.customer();
     const first = await s.sell([[p, 2]], { customerId: c });

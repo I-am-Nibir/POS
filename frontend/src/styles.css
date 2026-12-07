@@ -37,8 +37,8 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .page input,.page select{background:var(--cd);color:var(--tx);border:1px solid var(--bd);border-radius:6px;min-height:36px;padding:4px 8px}
 .page table{width:100%;background:var(--cd);color:var(--tx);border-radius:8px;overflow:hidden}.page th{background:var(--th);font-weight:600}.page td,.page th{padding:8px 10px;border-bottom:1px solid var(--bd)}
 .main.dark .page div[style*="background"]:not(.paper){background:var(--cd)!important;border-color:var(--bd)!important}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px}.kpi,.card{background:var(--cd);border:1px solid var(--bd);border-radius:10px;padding:14px}.kpi{display:flex;gap:12px;align-items:center}
-.kpi .ic{width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0}.kpi small,.mut{opacity:.65}.kpi b{display:block;font-size:22px}.card h4{margin:0 0 10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px}.kpi,.card{background:var(--cd);border:1px solid var(--bd);border-radius:10px;padding:14px}.kpi{display:flex;gap:12px;align-items:center;min-width:0}
+.kpi .ic{width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0}.kpi small,.mut{opacity:.65}.kpi>div{min-width:0}.kpi b{display:block;font-size:22px;overflow-wrap:anywhere;font-family:Inter,"Noto Sans Bengali",system-ui,sans-serif}.card h4{margin:0 0 10px}
 .g2{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}
 .bar{height:6px;background:var(--bd);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#14b8a6}
 @media(max-width:900px){.g2,.g3{grid-template-columns:1fr}}
@@ -81,8 +81,11 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 
 /* POS update controls */
 .demo-card{margin-top:18px}.demo-actions{display:flex;gap:8px;flex-wrap:wrap}.demo-actions button{padding:8px 12px;border:1px solid var(--bd,#d1d5db);border-radius:6px;background:var(--cd,#fff);cursor:pointer}.demo-actions .demo-delete{color:#dc2626}.demo-counts{font-size:12px}.held-item{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;text-align:left}.held-item span{font-size:12px;opacity:.75}.msg button{margin-left:8px;padding:5px 10px;border:0;border-radius:4px;background:#fff;color:#14532d;font-weight:700}
-/* Grouped sidebar navigation */
-.aside .nav-group{display:flex;flex-direction:column;gap:2px}
+/* v15.3 polish: clearer active nav state (teal left accent) and even group spacing */
+.aside button.on{background:#374151;color:#fff;box-shadow:inset 3px 0 0 #14b8a6}
+.aside button.nav-parent.on{box-shadow:inset 3px 0 0 #14b8a6}
+.aside .nav-group{margin-bottom:2px}
+.aside button.nav-subitem.on{background:#4b5563}
 .aside .nav-parent{width:100%}
 .aside .nav-chevron{margin-left:auto;transition:transform .18s ease;opacity:.75}
 .aside .nav-chevron.open{transform:rotate(180deg)}
@@ -134,7 +137,9 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .page button.primary{background:#0d9488;color:#fff;min-height:40px}.page button.primary:hover:not(:disabled){background:#0f766e}
 .stack{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}.stack h3,.stack h4{margin:0 0 10px}.stack h4{margin-top:14px}
 .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.inline select{max-width:100%;min-width:0}.inline>input:first-child{flex:1;max-width:360px;min-width:180px}.page input.short{width:80px;flex:0 0 80px;min-width:80px}
-.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:14px 0}.tile{border:1px solid var(--bd);background:var(--th);border-radius:10px;padding:12px}.tile b{display:block;font-size:22px}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0}.tile{border:1px solid var(--bd);background:var(--th);border-radius:10px;padding:12px;min-width:0}.tile b{display:block;font-size:22px;overflow-wrap:anywhere;font-family:Inter,"Noto Sans Bengali",system-ui,sans-serif}
+/* Money values: right-aligned, never wrapped mid-amount in tables; tiles/KPIs wrap instead of clipping */
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .notice{border:1px solid var(--bd);border-radius:10px;padding:12px;margin:0 0 10px}.notice.good{border-color:var(--good);color:var(--good)}.notice.bad{border-color:var(--bad);color:var(--bad)}.notice.warn{border-color:var(--warn)}.notice .big{font-size:28px;font-weight:800}
 .scroll{overflow-x:auto;max-width:100%}
 .receipt-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:18px;align-items:start}

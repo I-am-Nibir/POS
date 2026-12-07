@@ -386,8 +386,8 @@ export function P1Reports() {
           <div className="tile"><small>{__('এক্সচেঞ্জে ফেরত ভ্যাট')}</small><b>{money(data.exchangeReturnedVat)}</b></div>
           <div className="tile"><small>{__('নিট ভ্যাট')}</small><b>{money(data.netVat)}</b></div>
         </div>
-        <div className="scroll"><table><thead><tr><th>{__('হার')}</th><th>{__('বেইস')}</th><th>{__('ভ্যাট')}</th></tr></thead><tbody>
-          {(data.byRate || []).map((r, i) => <tr key={i}><td>{r.rate}%</td><td>{money(r.base)}</td><td>{money(r.vat)}</td></tr>)}
+        <div className="scroll"><table><thead><tr><th>{__('হার')}</th><th className="num">{__('বেইস')}</th><th className="num">{__('ভ্যাট')}</th></tr></thead><tbody>
+          {(data.byRate || []).map((r, i) => <tr key={i}><td>{r.rate}%</td><td className="num">{money(r.base)}</td><td className="num">{money(r.vat)}</td></tr>)}
         </tbody></table></div>
       </div>}
       {data && tab === 'expiring' && <div>
@@ -398,21 +398,21 @@ export function P1Reports() {
       </div>}
       {data && tab === 'valuation' && <div>
         <p>{__('মোট স্টক মূল্য')}: <b>{money(data.total)}</b></p>
-        <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>SKU</th><th>{__('স্টক')}</th><th>{__('কস্ট')}</th><th>{__('মূল্য')}</th><th>{__('ব্যাচ')}</th><th>{__('মেয়াদ')}</th></tr></thead><tbody>
-          {(data.products || []).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}</td><td>{p.stock}</td><td>{money(p.cost)}</td><td>{money(p.value)}</td><td>{p.batch_no || '—'}</td><td>{p.expiry_date || '—'}</td></tr>)}
+        <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>SKU</th><th>{__('স্টক')}</th><th className="num">{__('কস্ট')}</th><th className="num">{__('মূল্য')}</th><th>{__('ব্যাচ')}</th><th>{__('মেয়াদ')}</th></tr></thead><tbody>
+          {(data.products || []).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}</td><td>{p.stock}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td>{p.batch_no || '—'}</td><td>{p.expiry_date || '—'}</td></tr>)}
         </tbody></table></div>
       </div>}
       {data && tab === 'due' && <div>
         <div className="totals">{Object.entries(data.totals || {}).map(([k, v]) => <div key={k} className="tile"><small>{k} {__('দিন')}</small><b>{money(v)}</b></div>)}</div>
-        <div className="scroll"><table><thead><tr><th>{__('নাম')}</th><th>{__('ফোন')}</th><th>{__('বাকি')}</th><th>0-30</th><th>31-60</th><th>61-90</th><th>90+</th></tr></thead><tbody>
-          {(data.customers || data.suppliers || []).map(r => <tr key={r.id}><td>{r.name}</td><td>{r.phone || '—'}</td><td>{money(r.due)}</td><td>{money(r.buckets?.['0-30'])}</td><td>{money(r.buckets?.['31-60'])}</td><td>{money(r.buckets?.['61-90'])}</td><td>{money(r.buckets?.['90+'])}</td></tr>)}
+        <div className="scroll"><table><thead><tr><th>{__('নাম')}</th><th>{__('ফোন')}</th><th className="num">{__('বাকি')}</th><th className="num">0-30</th><th className="num">31-60</th><th className="num">61-90</th><th className="num">90+</th></tr></thead><tbody>
+          {(data.customers || data.suppliers || []).map(r => <tr key={r.id}><td>{r.name}</td><td>{r.phone || '—'}</td><td className="num">{money(r.due)}</td><td className="num">{money(r.buckets?.['0-30'])}</td><td className="num">{money(r.buckets?.['31-60'])}</td><td className="num">{money(r.buckets?.['61-90'])}</td><td className="num">{money(r.buckets?.['90+'])}</td></tr>)}
         </tbody></table></div>
       </div>}
-      {data && tab === 'dead' && <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('স্টক')}</th><th>{__('কস্ট')}</th><th>{__('মূল্য')}</th></tr></thead><tbody>
-        {(data || []).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.stock}</td><td>{money(p.cost)}</td><td>{money(p.value)}</td></tr>)}
+      {data && tab === 'dead' && <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('স্টক')}</th><th className="num">{__('কস্ট')}</th><th className="num">{__('মূল্য')}</th></tr></thead><tbody>
+        {(data || []).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.stock}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td></tr>)}
       </tbody></table></div>}
-      {data && tab === 'fast' && <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('পরিমাণ')}</th><th>{__('বিক্রি')}</th></tr></thead><tbody>
-        {(Array.isArray(data) ? data : []).map((p, i) => <tr key={i}><td>{p.name}</td><td>{p.qty}</td><td>{money(p.revenue)}</td></tr>)}
+      {data && tab === 'fast' && <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('পরিমাণ')}</th><th className="num">{__('বিক্রি')}</th></tr></thead><tbody>
+        {(Array.isArray(data) ? data : []).map((p, i) => <tr key={i}><td>{p.name}</td><td>{p.qty}</td><td className="num">{money(p.revenue)}</td></tr>)}
       </tbody></table></div>}
     </div>
   </div>;
