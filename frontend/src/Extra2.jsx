@@ -368,7 +368,7 @@ export function Reports() {
     finally { setPrintingId(null); }
   };
   const doDl = async t => { setExportErr(''); try { await dl(t, from, to); } catch (e) { setExportErr(e.message); } };
-  const T = ({h,rows,cols}) => <div style={box}><b>{h}</b><div className="scroll"><table width="100%"><thead><tr>{cols.map(c=><th key={c}>{__(COL[c])}</th>)}</tr></thead><tbody>{rows.map((x,i)=><tr key={i}>{cols.map(c=><td key={c}>{typeof x[c]==='number'&&c!=='qty'&&c!=='n'?tk(x[c]):tv(x[c])}</td>)}</tr>)}</tbody></table></div></div>;
+  const T = ({h,rows,cols}) => { const moneyCols = cols.filter(c=>c!=='qty'&&c!=='n'&&rows.some(x=>typeof x[c]==='number')); return <div style={box}><b>{h}</b><div className="scroll"><table width="100%"><thead><tr>{cols.map(c=><th key={c} className={moneyCols.includes(c)?'num':undefined}>{__(COL[c])}</th>)}</tr></thead><tbody>{rows.map((x,i)=><tr key={i}>{cols.map(c=><td key={c} className={moneyCols.includes(c)?'num':undefined}>{typeof x[c]==='number'&&c!=='qty'&&c!=='n'?tk(x[c]):tv(x[c])}</td>)}</tr>)}</tbody></table></div></div>; };
   const kpi = r ? [
     [__('মোট বিক্রি'), tk(r.byMethod.reduce((a, m) => a + m.total, 0))],
     [__('বিল সংখ্যা'), r.byMethod.reduce((a, m) => a + m.n, 0)],
@@ -392,9 +392,9 @@ export function Reports() {
     <select aria-label={__('ক্যাশিয়ার')} value={scashier} onChange={e=>setScashier(e.target.value)}><option value="">{__('সব ক্যাশিয়ার')}</option>{users.map(u=><option key={u.id} value={u.id}>{u.username}</option>)}</select>
     <select aria-label={__('পেমেন্ট পদ্ধতি')} value={smethod} onChange={e=>setSmethod(e.target.value)}><option value="">{__('সব পদ্ধতি')}</option>{['cash','card','bkash','nagad','due'].map(m=><option key={m} value={m}>{tv(m)}</option>)}</select>
   </div>
-  <div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা','মোট'].map(h=><th key={h}>{__(h)}</th>)}<th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>
+  <div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা'].map(h=><th key={h}>{__(h)}</th>)}<th className="num">{__('মোট')}</th><th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>
   {salesLoading ? <tr><td colSpan="7">{__('লোড হচ্ছে...')}</td></tr> : !sales.length ? <tr><td colSpan="7">{__('তথ্য নেই')}</td></tr> :
-  sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td>{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}
+  sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td className="num">{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}
   </tbody></table></div>
   <div className="inline" style={{ marginTop: 10 }}>
     <button disabled={salesOffset<=0} onClick={()=>{const o=Math.max(0,salesOffset-PAGE);setSalesOffset(o);loadSales(o);}}>{__('আগে')}</button>

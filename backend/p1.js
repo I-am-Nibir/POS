@@ -5,6 +5,7 @@ const crypto = require('crypto'), { TZ } = require('./tz');
 const { pageList, pageParams, like } = require('./pagination');
 const gateway = require('./gateway');
 const notify = require('./notify');
+const { normalizePhone } = require('./phone');
 
 module.exports = ({ app, db, auth, wrap, parse, err, log, z, vat_, currentVat }) => {
   const M = auth('admin', 'manager'), A = auth('admin');
@@ -152,8 +153,17 @@ module.exports = ({ app, db, auth, wrap, parse, err, log, z, vat_, currentVat })
     return db.transaction(async () => {
       const c = await db.prepare('select * from customers where id=?').get(idParam(req));
       if (!c) throw err(404, 'Customer not found');
-      if (d.phone && await db.prepare('select 1 from customers where phone=? and id<>?').get(d.phone, c.id)) throw err(409, 'This phone number already exists');
-      const next = { name: d.name ?? c.name, phone: d.phone === undefined ? c.phone : d.phone, address: d.address === undefined ? c.address : d.address, note: d.note === undefined ? c.note : d.note };
+      // Edit keeps phone optional: old customers may have no phone on file, and
+      // editing them must not break. But a phone that IS supplied (non-empty)
+      // is validated and normalised exactly like on creation; '' clears it.
+      let phone = d.phone;
+      if (typeof d.phone === 'string') {
+        const t = d.phone.trim();
+        if (t === '') phone = null;
+        else { phone = normalizePhone(t); if (!phone) throw err(400, 'Enter a valid phone number'); }
+      }
+      if (phone && await db.prepare('select 1 from customers where phone=? and id<>?').get(phone, c.id)) throw err(409, 'This phone number already exists');
+      const next = { name: d.name ?? c.name, phone: d.phone === undefined ? c.phone : phone, address: d.address === undefined ? c.address : d.address, note: d.note === undefined ? c.note : d.note };
       await db.prepare('update customers set name=?, phone=?, address=?, note=? where id=?').run(next.name, next.phone, next.address, next.note, c.id);
       await log(req.user.id, 'customer_update', { id: c.id, ...next });
       return { ok: 1 };

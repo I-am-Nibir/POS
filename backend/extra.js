@@ -1,4 +1,4 @@
-const crypto=require('crypto'),{TZ}=require('./tz'),{pageList,like}=require('./pagination');
+const crypto=require('crypto'),{TZ}=require('./tz'),{pageList,like}=require('./pagination'),{normalizePhone}=require('./phone');
 module.exports=({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding,vat_,currentVat})=>{
  const M=auth('admin','manager'),r2=n=>Math.round(n*100)/100;
  // Customers
@@ -7,7 +7,12 @@ module.exports=({app,db,auth,wrap,parse,err,log,z,rounding,currentRounding,vat_,
    "select count(*) n from customers where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?)",[d,q,pat,pat],
    "select * from customers where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or coalesce(phone,'') ilike ?) order by name,id",[d,q,pat,pat])}));
  app.post('/api/customers',auth(),wrap(async req=>{const d=parse(z.object({name:z.string().min(1).max(100),phone:z.string().max(20).optional()}),req.body);
-  try{const r=await db.prepare('insert into customers(name,phone) values(?,?)').run(d.name,d.phone||null);await log(req.user.id,'customer_create',d);return{id:r.lastInsertRowid}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This phone number already exists')}}));
+  // New customers must have a Bangladeshi mobile: missing -> 400, invalid -> 400.
+  // Stored form is always the 11-digit 01... form (see phone.js).
+  if(!d.phone||!String(d.phone).trim())throw err(400,'Phone number is required');
+  const phone=normalizePhone(d.phone);
+  if(!phone)throw err(400,'Enter a valid phone number');
+  try{const r=await db.prepare('insert into customers(name,phone) values(?,?)').run(d.name,phone);await log(req.user.id,'customer_create',{name:d.name,phone});return{id:r.lastInsertRowid}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This phone number already exists')}}));
  app.get('/api/customers/:id/points-ledger',auth('admin','manager'),wrap(async req=>{return db.snapshot(async()=>{const id=Number(req.params.id);if(!await db.prepare('select 1 from customers where id=?').get(id))throw err(404,'Customer not found');return{balance:(await db.prepare('select points from customers where id=?').get(id)).points||0,entries:await db.prepare('select * from points_ledger where customer_id=? order by id desc limit 200').all(id)}})()}));
  // বাকি কমার প্রতিটা ঘটনা রসিদ নম্বরসহ রাখা হয়
  const recordDue=async (c,amount,method,userId,note)=>{const before=r2(c.due),after=r2(before-amount),receiptNo='DP-'+Date.now().toString(36).toUpperCase()+'-'+crypto.randomBytes(3).toString('hex').toUpperCase();

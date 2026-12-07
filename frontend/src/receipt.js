@@ -94,8 +94,9 @@ export function printDocument(w, html, paper) {
 }
 
 export function receipt(r, lines, total, vat, disc, settings = {}, targetWindow = null) {
-  const w = targetWindow || window.open('', '_blank', 'width=380,height=700'); if (!w) return;
+  const w = targetWindow || window.open('', '_blank', 'width=380,height=700'); if (!w) return false;
   printDocument(w, receiptHtml(r, lines, total, vat, disc, settings), settings.paper);
+  return true;
 }
 
 // Exchange receipt (GET /api/exchange/:id/receipt) — renders like a sale receipt:

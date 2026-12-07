@@ -1,4 +1,5 @@
 import {__} from './i18n.js';
+import { normalizePhone } from './phone.js';
 import { ConfirmModal, PromptModal, Modal } from './Modal.jsx';
 import { HelpCircle } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
@@ -172,6 +173,19 @@ export default function Sell({ dark, onToggleTheme }) {
       setCd(0);
     });
   }, [applied, sub, disc]);
+  // Bug 4: the previous completed sale's receipt (`last`) must be dropped once
+  // a genuinely new sale begins — first product into an empty cart, or a
+  // customer picked while the cart is still empty. finish()/hold()/void()/
+  // recall() all call clear(), which deliberately keeps `last`, so the
+  // just-completed sale stays reprintable until the next sale starts.
+  const dropStaleReceipt = () => { if (!Object.keys(cart).length) setLast(null); };
+  // Reprint the last completed sale; a blocked popup is no longer silent.
+  const printLast = () => {
+    if (!last) return false;
+    const ok = receipt({...last.r, method: last.method, paid: last.paid, customer: last.customerName || last.r.customer, cashier: user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg);
+    if (ok === false) setMsg({ t: __('রসিদ খুলতে পপ-আপ অনুমতি দিন'), err: 1 });
+    return ok;
+  };
   const add = p => {
     if (p.stock <= 0) {
       beep(0);
@@ -185,6 +199,7 @@ export default function Sell({ dark, onToggleTheme }) {
       return;
     }
     beep(1);
+    dropStaleReceipt();
     setCart(c => ({
       ...c,
       [p.id]: (c[p.id] || 0) + 1
@@ -354,14 +369,20 @@ export default function Sell({ dark, onToggleTheme }) {
         off
       };
       setLast(L);
-      setMsg({
+      const successMsg = {
         t: off ? __("অফলাইনে সেভ: {0} (ইন্টারনেট এলে সিঙ্ক হবে)", [r.invoice]) : __("বিল সম্পন্ন {0}", [r.invoice]),
         change: r.change,
         due: r.due
-      });
+      };
+      setMsg(successMsg);
       beep(1);
       try {
-        if(receiptCfg.printMode==='auto') receipt({...r,rounding:r.rounding??snap.rounding,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
+        if(receiptCfg.printMode==='auto') {
+          const ok = receipt({...r,rounding:r.rounding??snap.rounding,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
+          // Blocked popup: keep the sale confirmation (incl. change/due) and
+          // the msg reprint button, but tell the user pop-ups are blocked.
+          if (ok === false) setMsg({ ...successMsg, t: successMsg.t + ' — ' + __('রসিদ খুলতে পপ-আপ অনুমতি দিন') });
+        }
       } catch (e) { console.warn('Receipt print failed',e); }
       clear();
     };
@@ -477,8 +498,9 @@ export default function Sell({ dark, onToggleTheme }) {
   const addCust = async vals => {
     setCustModal(false);
     try {
-      const r = await api('/customers', { method: 'POST', body: { name: vals.name, phone: vals.phone || undefined } });
+      const r = await api('/customers', { method: 'POST', body: { name: vals.name, phone: normalizePhone(vals.phone) } });
       await load();
+      dropStaleReceipt();
       setCust(String(r.id));
     } catch (e) { setMsg({ t: e.message, err: 1 }); }
   };
@@ -491,12 +513,12 @@ export default function Sell({ dark, onToggleTheme }) {
         }} />
     <span className={'net ' + (net ? 'on' : 'off')}>{net ? __("● অনলাইন") : __("● অফলাইন")}</span>{pend > 0 && <button className="tb" onClick={sync}>{__("⟳ সিঙ্ক (")}{pend})</button>}</div>
    <div className="cartbox">
-    <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
-     <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>＋</button>{last && <button onClick={() => receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg)}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
+    <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { dropStaleReceipt(); setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
+     <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>＋</button>{last && <button onClick={printLast}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
     {loyaltyCfg.enabled && <div className="loyalty"><b>{__('রিওয়ার্ড পয়েন্ট')}</b>{cust ? <><span>{__('আছে')}: <b>{currentPoints}</b></span><label>{__('ভাঙাবেন')} <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>{redeemPoints>0 && <><span>= {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)}>{__('মুছুন')}</button></>}<small>{__('এক বিলে {0} থেকে {1} পয়েন্ট', [loyaltyCfg.minRedeemPoints, loyaltyCfg.maxRedeemPoints])}</small><small className="earn">{__('এই বিলে জমবে: {0}', [estimatedEarnedPoints])}</small></> : <small>{__('পয়েন্ট ব্যবহার করতে কাস্টমার বাছুন')}</small>}</div>}
     {msg && <div className={'msg' + (msg.err ? ' err' : '')} onClick={() => setMsg(null)}>{msg.t}{msg.undo && <button onClick={e => { e.stopPropagation(); undoVoid(msg.undo); }}>{__('ফিরিয়ে আনুন')}</button>}{msg.change != null && <div className="chg">{__("ফেরত দিন: ")}{tk(msg.change)}{msg.due > 0 && __(" · বাকি {0}", [tk(msg.due)])}</div>}{last && !msg.err && msg.change != null && <button onClick={e => {
             e.stopPropagation();
-            receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg);
+            printLast();
           }}>{__("🖨 রসিদ প্রিন্ট")}</button>}</div>}
     <div className="th"><div>{__("পণ্য")}</div><div>{__("পরিমাণ")}</div><div>{__("মোট")}</div></div>
     <div className="rows">{!lines.length && <p className="empty">{__("কার্ট খালি — পণ্য স্ক্যান করুন বা ট্যাপ করুন")}</p>}
@@ -580,7 +602,7 @@ export default function Sell({ dark, onToggleTheme }) {
     message={__('বিল বাতিল করবেন? কার্টের সব আইটেম মুছে যাবে।')}
     onConfirm={doVoidBill} onClose={() => setConfirmVoid(false)} />
   <PromptModal open={custModal} title={__('নতুন কাস্টমার')} initial={{}} submitLabel={__('যোগ করুন')}
-    fields={[{ key: 'name', label: __('কাস্টমারের নাম'), required: true }, { key: 'phone', label: __('ফোন (ঐচ্ছিক)') }]}
+    fields={[{ key: 'name', label: __('কাস্টমারের নাম'), required: true }, { key: 'phone', label: __('ফোন'), validate: v => { const s = String(v ?? '').trim(); if (!s) return __('ফোন নম্বর দিতে হবে'); return normalizePhone(s) ? '' : __('সঠিক ফোন নম্বর লিখুন'); } }]}
     onSubmit={addCust} onClose={() => setCustModal(false)} />
   <ConfirmModal open={dueStep === 1} title={__('বাকি বিক্রি')} confirmLabel={__('হ্যাঁ, বাকিতে রাখুন')}
     message={__('এই বিক্রিটি বাকিতে রাখবেন? কাস্টমারের হিসাবে বাকি যোগ হবে।')}
