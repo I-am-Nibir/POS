@@ -167,3 +167,48 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .savebar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 @media(max-width:900px){.preview{position:static}}
 @media(min-width:901px){.aside>*{flex-shrink:0}}
+
+/* ---- Phase 3 (v15): touch targets, sticky cart total, font size, modals, skeletons ---- */
+/* 44px minimum touch targets */
+.qty button{width:44px;height:44px;min-height:44px}
+.qty input{height:44px;min-height:44px;width:56px}
+.prow{min-height:48px}
+.toolbox button{min-height:44px;padding:10px 14px}
+.gtool>button{width:44px;min-height:44px}
+.page button{min-height:44px}
+.aside button{min-height:44px}
+.bottom button{min-height:64px}
+.dlg .df button{min-height:44px}
+.pf button,.qk button{min-height:44px}
+/* Sticky cart total on mobile: the summary stays visible while scrolling the cart */
+@media(max-width:900px){
+  .cartbox{position:relative}
+  .sumt{position:sticky;bottom:0;z-index:3;background:var(--bx);box-shadow:0 -2px 8px #0002}
+  .bottom{position:sticky;bottom:0;z-index:4}
+}
+/* Large-font option (Settings toggle in the sidebar) */
+.font-large{font-size:17px}
+.font-large .main{font-size:17px}
+.font-large .prow{min-height:54px}
+.font-large .bottom button{font-size:16px}
+/* Modal form fields */
+.dlg label{display:grid;gap:4px;font-weight:600}
+.dlg label input,.dlg label textarea,.dlg label select{width:100%;min-height:44px}
+.dlg .msg{margin:0}
+/* Spinner (pay button + confirm buttons) */
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #ffffff88;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* Success vs error messages */
+.msg.ok{background:#14532d}
+.msg.err{background:#7f1d1d}
+.msg button{margin-left:8px}
+/* Dashboard skeleton */
+.kpi.skeleton{opacity:.6}
+.kpi.skeleton b{color:transparent;background:var(--bd);border-radius:4px}
+.skeleton-bar{opacity:.6}
+/* Shortcut help table */
+.keys{border-collapse:collapse}
+.keys td{padding:8px 10px;border-bottom:1px solid var(--bd,#e5e7eb)}
+.keys kbd{background:var(--th,#f3f4f6);border:1px solid var(--bd,#d1d5db);border-bottom-width:2px;border-radius:4px;padding:2px 7px;font-family:inherit;font-weight:700}
+/* Dashboard footer: shift panel + demo data side by side on desktop */
+@media(max-width:900px){.dash-foot{grid-template-columns:1fr!important}}

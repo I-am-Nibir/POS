@@ -1,6 +1,6 @@
-const ExcelJS=require('exceljs'),crypto=require('crypto'),bcrypt=require('bcryptjs');
+const ExcelJS=require('exceljs'),crypto=require('crypto'),bcrypt=require('bcryptjs'),{TZ}=require('./tz'),{pageList,like}=require('./pagination');
 module.exports=({app,db,auth,wrap,parse,err,log,z})=>{
- const M=auth('admin','manager'),A=auth('admin'),r2=n=>Math.round(n*100)/100,TZ='+6 hours';
+ const M=auth('admin','manager'),A=auth('admin'),r2=n=>Math.round(n*100)/100;
  // Products (edit / soft delete)
  app.get('/api/products/manage',M,wrap(async ()=>await db.prepare('select * from products where active=1 and (is_demo=0 or ?=1) order by name').all(await app.locals.demoOn()?1:0)));
  app.delete('/api/products/:id',M,wrap(async req=>{await db.prepare('update products set active=0 where id=?').run(+req.params.id);await log(req.user.id,'product_delete',{id:+req.params.id});return{ok:1}}));
@@ -10,14 +10,20 @@ module.exports=({app,db,auth,wrap,parse,err,log,z})=>{
   return{c,disc:r2(c.type==='percent'?base*c.value/100:Math.min(c.value,base))}};
  app.locals.coupon=async (code,base)=>{const{c,disc}=await calc(code,base);await db.prepare('update coupons set used=used+1 where id=?').run(c.id);return disc};
  app.get('/api/coupons/check',auth(),wrap(async req=>({discount:(await calc(req.query.code,+req.query.base||0)).disc})));
- app.get('/api/coupons',M,wrap(async ()=>await db.prepare('select * from coupons order by id desc').all()));
+ app.get('/api/coupons',M,wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q);
+  return pageList(db,res,req.query,500,
+   "select count(*) n from coupons where ?='' or code ilike ?",[q,pat],
+   "select * from coupons where ?='' or code ilike ? order by id desc",[q,pat])}));
  app.post('/api/coupons',M,wrap(async req=>{const d=parse(z.object({code:z.string().min(3).max(30).regex(/^[A-Za-z0-9_-]+$/),type:z.enum(['percent','fixed']),value:z.number().positive(),min_total:z.number().min(0).default(0),expires:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),max_uses:z.number().int().min(0).default(0)}).refine(x=>x.type!=='percent'||x.value<=100),req.body);
   try{await db.prepare('insert into coupons(code,type,value,min_total,expires,max_uses) values(?,?,?,?,?,?)').run(d.code.toUpperCase(),d.type,d.value,d.min_total,d.expires||null,d.max_uses);await log(req.user.id,'coupon_create',d);return{ok:1}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This code already exists')}}));
  app.put('/api/coupons/:id/toggle',M,wrap(async req=>{await db.prepare('update coupons set active=1-active where id=?').run(+req.params.id);return{ok:1}}));
  // Gift cards
  app.post('/api/giftcards',M,wrap(async req=>{const d=parse(z.object({amount:z.number().positive().max(1e6)}),req.body);const code='GC'+crypto.randomBytes(5).toString('hex').toUpperCase();
   await db.prepare('insert into gift_cards(code,balance,initial) values(?,?,?)').run(code,d.amount,d.amount);await log(req.user.id,'giftcard_issue',{code,amount:d.amount});return{code}}));
- app.get('/api/giftcards',M,wrap(async ()=>await db.prepare('select * from gift_cards order by id desc limit 200').all()));
+ app.get('/api/giftcards',M,wrap(async (req,res)=>{const q=String(req.query.q||'').trim(),pat=like(q);
+  return pageList(db,res,req.query,200,
+   "select count(*) n from gift_cards where ?='' or code ilike ?",[q,pat],
+   "select * from gift_cards where ?='' or code ilike ? order by id desc",[q,pat])}));
  app.get('/api/giftcards/:code',auth(),wrap(async req=>{const g=await db.prepare('select code,balance from gift_cards where code=?').get(req.params.code.toUpperCase());if(!g)throw err(404,'Not found');return g}));
  app.locals.gift=async (code,total)=>{const g=await db.prepare('select * from gift_cards where code=?').get(String(code).toUpperCase());if(!g||g.balance<=0)throw err(400,'This gift card is not valid');
   const use=Math.min(g.balance,total);await db.prepare('update gift_cards set balance=balance-? where id=?').run(use,g.id);await log(null,'giftcard_redeem',{code:g.code,use});return r2(use)};

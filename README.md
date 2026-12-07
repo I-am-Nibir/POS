@@ -62,3 +62,68 @@ Server chalu hole `backend/db/migrations/` er notun file gulo nije cholbe.
 - SQL-e schema-r naam likhben na (`public.` ba `shop_1.`); app nijei dokan bose dey. `platform` table porte `db.inSchema('platform', ...)`.
 - Data thaka database-e notun migration deploy korar age nije backup nin (`pg_dump "$DATABASE_URL" > backup.sql`). App nije backup ney na.
 - Migration fail korle rollback hoy ebong server chalu hoy na.
+
+## Phase 2 (v15 P1) — backend business features
+
+Notun migration `006_purchase_orders`, `007_stocktake_batch`, `008_payments`.
+Shob notun API-er talika, request/response akriti o role: `P1_API.md` dekhun.
+
+- Purchase order workflow (`/api/purchase-orders`): draft → ordered → receive
+  (stock bare, `purchases`/`purchase_items`-eo lekha hoy, `products.cost` update).
+  Supplier edit/ledger/delete (due ba khola order thakle delete 409), expense edit.
+- Customer edit/merge/detail. Delete soft (`active=0`): due/point/store-credit
+  thakle 409. Merge ek transaction-e due, point, credit, bikri, due_payments
+  ek customer-e niye jay.
+- NBR VAT: `vat-settings`-e `bin` (BIN number) o `inclusive` toggle (shudhu
+  songrokkhito; gonona ager moto exclusive). `GET /api/reports/vat` (moat bikri,
+  korjoggo, kormukto, output VAT, exchange-e ferot VAT, rate onujayi bhag).
+  Receipt-e BIN dekhate `receipt-settings`-e `showBin` toggle.
+- Stocktake (`/api/stocktakes`), batch/meyad (`products.batch_no`,
+  `expiry_date`), stock valuation / expiring / dead-stock / fast-moving report.
+- Due ageing (`/api/reports/due-ageing`, customer + supplier, 0-30/31-60/61-90/90+).
+- Server-side search o pagination: `/api/products`, `/api/customers`,
+  `/api/sales`, `/api/suppliers`, `/api/coupons`, `/api/giftcards`,
+  `/api/expenses`-e `q`, `limit`, `offset`; moat sonkha `X-Total-Count` header-e.
+- Exchange receipt: `GET /api/exchange/:id/receipt`.
+- Payment gateway (`backend/gateway.js`) shudhu scaffold: ashol bKash/Nagad API
+  call nei, credential nei. Manual bKash/Nagad ager moto kaj kore.
+  Live korte ja lagbe (env var, kokhono code-e hardcode korben na):
+  - bKash: `BKASH_USERNAME`, `BKASH_PASSWORD`, `BKASH_APP_KEY`, `BKASH_APP_SECRET`
+  - Nagad: `NAGAD_MERCHANT_ID`, `NAGAD_MERCHANT_KEY` (ebong proyojone public/private key)
+  - Chalu korte: `GATEWAY_PROVIDER=bkash|nagad`, `GATEWAY_ENABLED=1`,
+    `GATEWAY_SANDBOX=0` (production). Webhook signature jachai
+    `gateway.js`-er `verifySignature()`-e likhte hobe; jotokkhon secret bosano
+    na hoy, kono callback bisshas kora hoy na.
+- SMS/WhatsApp (`backend/notify.js`): template ache (due reminder, offer,
+  digital receipt), pathano default bondho (`NOTIFY_ENABLED=1` ebong provider
+  bosale tobei pathabe). Kono provider key code-e nei; provider-er credential
+  env var-e dite hobe.
+
+## Phase 4 (v15 P3 + final check) — branches, transfers, promotions (safe part)
+
+Notun migration `009_branches_promotions`. API-er talika o hook point:
+`P3_API.md` dekhun. Bangla + English update note: `UPDATE_NOTES_V15.md`.
+
+- Branch (`/api/branches`, `/api/branches/:id/stock`): prothom branch-i
+  default hoy. Default branch-er `branch_stock` sobsomoy `products.stock`-er
+  soman rakha hoy, tai purono ekok-stock bikrir logic bodlayni. Default noy
+  emon branch-er stock sudhu track kora hoy; sekhan theke bikri hoy na.
+- Stock transfer (`/api/stock-transfers`): draft → approve → complete
+  (shudhu complete-e stock sore, ek transaction-e) ba cancel. Source-e stock
+  na thakle 409.
+- Promotion (`/api/promotions`, `/api/promotions/preview`): duti sohoj niyom —
+  buy-X-get-Y (eki ponno) o category % char. Bikrite ekhono proyog hoy na;
+  hook point `backend/server.js`-e coupon line-er pore, ar niyom: coupon
+  thakle promotion bad jabe.
+- `/super` ekhon bhasha bodle sathe sathe bodlay (age `langchange` shunto na).
+- `Sell.jsx` theke mrito shift code (`shiftMode`/`doShift`) sorano hoyeche —
+  oi modal kokhono kholar upay chilo na; shift khola/bondho dashboard-ei ache.
+- Vitest 12 theke 18 test (rounding threshold edge 70/71 poisha, VAT-exempt
+  line, coupon+loyalty, gift/voucher sima); promotion-er pure goniter 7ti test
+  alada file-e (`backend/test/promotions-pure.test.js`).
+- Baki: branch/transfer/promotion-er UI; default noy emon branch theke bikri;
+  promotion bikrite proyog + coupon-songhat porikkha; `/api/sales` filter
+  live DB-te jachai. Deploy-er age: PostgreSQL-e `npm test` chalan, age
+  `pg_dump` backup nin, `JWT_SECRET`/`SETUP_KEY`/`SUPER_ADMIN_PASSWORD` jachai
+  korun. Ei VM-e backend `npm test` chalano jayni (PostgreSQL nei,
+  `ECONNREFUSED 127.0.0.1:5432`); frontend build o Vitest 18/18 pass.

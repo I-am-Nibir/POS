@@ -1,4 +1,6 @@
 import {__} from './i18n.js';
+import { ConfirmModal, PromptModal, Modal } from './Modal.jsx';
+import { HelpCircle } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder } from 'lucide-react';
 import { api, receipt } from './App.jsx';
@@ -27,7 +29,7 @@ const M = {
   nagad: __("নগদ"),
   due: __("বাকি")
 };
-export default function Sell() {
+export default function Sell({ dark, onToggleTheme }) {
   const user = JSON.parse(sessionStorage.getItem('u') || '{}');
   const isCashier = user.role === 'cashier';
   const [items, setItems] = useState([]),
@@ -35,7 +37,7 @@ export default function Sell() {
     [cat, setCat] = useState(''),
     [cart, setCart] = useState({}),
     [cs, setCs] = useState([]),
-    [cust, setCust] = useState('');
+    [cust, setCust] = useState(() => { try { return localStorage.getItem(shopKey('cust')) || ''; } catch { return ''; } });
   const [loyaltyCfg, setLoyaltyCfg] = useState({enabled:true,earnAmount:100,earnPoints:1,redeemValue:1,minRedeemPoints:10,maxRedeemPoints:500}),
     [redeemPoints, setRedeemPoints] = useState(0);
   // অফলাইনেও একই নিয়ম থাকে
@@ -66,9 +68,13 @@ export default function Sell() {
     [msg, setMsg] = useState(null),
     [last, setLast] = useState(null),
     [busy, setBusy] = useState(false);
+  const [dueStep, setDueStep] = useState(0); // 0=none, 1=first confirm, 2=second confirm
+  const dueOkRef = useRef(false); // set only after the two-step due confirmation (a ref: the modal confirms and calls pay() in the same tick)
   const [held, setHeld] = useState(() => JSON.parse(localStorage.getItem(shopKey('held')) || '[]')),
-    [showHeld, setShowHeld] = useState(false),
-    [light, setLight] = useState(() => localStorage.getItem('posTheme') === 'light');
+    [showHeld, setShowHeld] = useState(false);
+  // Theme is owned by App.jsx (single theme state); `dark` comes from props.
+  const [searchItems, setSearchItems] = useState(null);
+  const [searching, setSearching] = useState(false);
   const [sel, setSel] = useState(-1),
     [payOpen, setPayOpen] = useState(false),
     [discOpen, setDiscOpen] = useState(false);
@@ -102,7 +108,7 @@ export default function Sell() {
     if (r.done) load();
   };
   useEffect(() => {
-    api('/receipt-settings').then(setReceiptCfg).catch(()=>{});
+    api('/receipt-settings').then(async rc => { const bin = (await api('/vat-settings').catch(() => ({}))).bin || ''; setReceiptCfg({ ...rc, bin }); }).catch(()=>{});
     api('/loyalty-settings').then(setLoyaltyCfg).catch(()=>{});
     load();
     focus();
@@ -121,6 +127,8 @@ export default function Sell() {
       clearInterval(t);
     };
   }, []);
+  useEffect(() => { try { localStorage.setItem(shopKey('cart'), JSON.stringify(cart)); } catch {} }, [cart]);
+  useEffect(() => { try { localStorage.setItem(shopKey('cust'), cust); } catch {} }, [cust]);
   const lines = Object.entries(cart).map(([id, qty]) => ({
     p: items.find(i => i.id == id),
     qty
@@ -191,7 +199,7 @@ export default function Sell() {
   });
   const find = v => {
     v = v.trim().toLowerCase();
-    return items.find(i => (i.barcode || '').toLowerCase() === v || i.sku.toLowerCase() === v);
+    return (searchItems || items).find(i => (i.barcode || '').toLowerCase() === v || i.sku.toLowerCase() === v) || items.find(i => (i.barcode || '').toLowerCase() === v || i.sku.toLowerCase() === v);
   };
   const scan = c => {
     const m = find(c);
@@ -200,9 +208,19 @@ export default function Sell() {
       err: 1
     }));
   };
-  const list = items.filter(i => (!cat || i.category === cat) && (!q || (i.name + i.sku + (i.barcode || '') + (i.size || '') + (i.color || '')).toLowerCase().includes(q.toLowerCase()))).sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.name.localeCompare(b.name) || (a.size || '').localeCompare(b.size || '')).slice(0, 300);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) { setSearchItems(null); return; }
+    setSearching(true);
+    const t = setTimeout(() => {
+      api(`/products?q=${encodeURIComponent(term)}&limit=100`).then(x => { setSearchItems(x); setSearching(false); }).catch(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = (searchItems || items).filter(i => (!cat || i.category === cat) && (!searchItems && (!q || (i.name + i.sku + (i.barcode || '') + (i.size || '') + (i.color || '')).toLowerCase().includes(q.toLowerCase())))).sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.name.localeCompare(b.name) || (a.size || '').localeCompare(b.size || '')).slice(0, 300);
   const cats = [...new Set(items.map(i => i.category).filter(Boolean))];
   const clear = () => {
+    dueOkRef.current = false; setDueStep(0);
     setPayOpen(false);
     setDiscOpen(false);
     setCart({});
@@ -236,9 +254,14 @@ export default function Sell() {
       t: __("বিল হোল্ড হয়েছে (F6 দিয়ে ফিরিয়ে আনুন)")
     });
   };
+  const [confirmVoid, setConfirmVoid] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const voidBill = () => {
     if (!lines.length) return;
-    if (!confirm(__('বিল বাতিল করবেন? কার্টের সব আইটেম মুছে যাবে।'))) return;
+    setConfirmVoid(true);
+  };
+  const doVoidBill = () => {
+    setConfirmVoid(false);
     const snapshot = { cart, cust, redeemPoints, disc, applied, cd, code, gcode, gApplied, gift, creditCode, creditApplied, creditBalance, voucherCode, voucherApplied, voucherBalance, tender, method };
     clear();
     setMsg({ t: __('বিল বাতিল হয়েছে'), undo: snapshot });
@@ -297,12 +320,7 @@ export default function Sell() {
     });
     const paid = method === 'due' ? (tender === '' ? 0 : Number(tender)) : method === 'cash' ? given : due;
     if (method === 'due' && (!Number.isFinite(paid) || paid < 0 || paid > due)) return setMsg({t: __('জমা টাকার পরিমাণ মোট বাকি টাকার বেশি হতে পারবে না'), err: 1});
-    if (method === 'due') {
-      const first = window.confirm(__('এই বিক্রিটি বাকিতে রাখবেন? কাস্টমারের হিসাবে বাকি যোগ হবে।'));
-      if (!first) return;
-      const second = window.confirm(__('দ্বিতীয়বার নিশ্চিত করুন: আপনি কি সত্যিই এই বিক্রিটি বাকিতে রাখতে চান?'));
-      if (!second) return;
-    }
+    if (method === 'due' && !dueOkRef.current) { setDueStep(1); return; }
     const body = {
       items: lines.map(l => ({
         id: l.p.id,
@@ -406,7 +424,8 @@ export default function Sell() {
   };
   useEffect(() => {
     const k = e => {
-      if (e.key === 'F2') {
+      if (e.key === '?') { setHelpOpen(true); }
+      else if (e.key === 'F2') {
         e.preventDefault();
         focus();
       } else if (e.key === 'F4') {
@@ -423,28 +442,6 @@ export default function Sell() {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, []);
-  const shift = async a => {
-    const s = prompt(a === 'open' ? __("ওপেনিং ক্যাশ (৳)") : __("ড্রয়ারে এখন মোট ক্যাশ (৳)"));
-    if (s === null || isNaN(+s)) return;
-    try {
-      const r = await api('/shifts/' + a, {
-        method: 'POST',
-        body: a === 'open' ? {
-          opening: +s
-        } : {
-          closing: +s
-        }
-      });
-      setMsg({
-        t: a === 'open' ? __("শিফট চালু হয়েছে") : __("হিসাব অনুযায়ী {0} · গুনে পাওয়া {1} · গরমিল {2}", [tk(r.expected), tk(r.counted), tk(r.difference)])
-      });
-    } catch (e) {
-      setMsg({
-        t: e.message,
-        err: 1
-      });
-    }
-  };
   const applyCode = () => code && setApplied(code.trim());
   const applyGift = async () => {
     try {
@@ -476,30 +473,18 @@ export default function Sell() {
     } catch(e) { setMsg({t:e.message,err:1}); setVoucherApplied(''); setVoucherBalance(0); }
   };
   const quick = [...new Set([due, Math.ceil(due / 100) * 100, Math.ceil(due / 500) * 500, Math.ceil(due / 1000) * 1000, 2000, 5000].filter(x => x >= due && x > 0))].slice(0, 5);
-  const addCust = async () => {
-    const n = prompt(__("কাস্টমারের নাম"));
-    if (!n) return;
-    const ph = prompt(__("ফোন (ঐচ্ছিক)")) || undefined;
+  const [custModal, setCustModal] = useState(false);
+  const addCust = async vals => {
+    setCustModal(false);
     try {
-      const r = await api('/customers', {
-        method: 'POST',
-        body: {
-          name: n,
-          phone: ph
-        }
-      });
+      const r = await api('/customers', { method: 'POST', body: { name: vals.name, phone: vals.phone || undefined } });
       await load();
       setCust(String(r.id));
-    } catch (e) {
-      setMsg({
-        t: e.message,
-        err: 1
-      });
-    }
+    } catch (e) { setMsg({ t: e.message, err: 1 }); }
   };
   const cname = selectedCustomer?.name || __("খুচরা ক্রেতা");
   const customerOptions = cs.filter(c => !cq || `${c.name} ${c.phone || ''}`.toLowerCase().includes(cq.toLowerCase()));
-  return <div className={'nx' + (light ? ' light' : '')}>
+  return <div className={'nx' + (!dark ? ' light' : '')}>
   <section className="cartp">
    <div className="tabs"><div className="tab">{__("কার্ট")}{lines.length > 0 && <span className="badge">{lines.length}</span>}</div><span style={{
           flex: 1
@@ -507,7 +492,7 @@ export default function Sell() {
     <span className={'net ' + (net ? 'on' : 'off')}>{net ? __("● অনলাইন") : __("● অফলাইন")}</span>{pend > 0 && <button className="tb" onClick={sync}>{__("⟳ সিঙ্ক (")}{pend})</button>}</div>
    <div className="cartbox">
     <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
-     <button title={__("নতুন কাস্টমার")} onClick={addCust}>＋</button>{last && <button onClick={() => receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg)}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button><button onClick={() => shift('open')}>{__("শিফট খুলুন")}</button><button onClick={() => shift('close')}>{__("শিফট বন্ধ")}</button></div>
+     <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>＋</button>{last && <button onClick={() => receipt({...last.r,method:last.method,paid:last.paid,customer:last.customerName||last.r.customer,cashier:user.username}, last.lines, last.total, last.vat, last.disc, receiptCfg)}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
     {loyaltyCfg.enabled && <div className="loyalty"><b>{__('রিওয়ার্ড পয়েন্ট')}</b>{cust ? <><span>{__('আছে')}: <b>{currentPoints}</b></span><label>{__('ভাঙাবেন')} <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>{redeemPoints>0 && <><span>= {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)}>{__('মুছুন')}</button></>}<small>{__('এক বিলে {0} থেকে {1} পয়েন্ট', [loyaltyCfg.minRedeemPoints, loyaltyCfg.maxRedeemPoints])}</small><small className="earn">{__('এই বিলে জমবে: {0}', [estimatedEarnedPoints])}</small></> : <small>{__('পয়েন্ট ব্যবহার করতে কাস্টমার বাছুন')}</small>}</div>}
     {msg && <div className={'msg' + (msg.err ? ' err' : '')} onClick={() => setMsg(null)}>{msg.t}{msg.undo && <button onClick={e => { e.stopPropagation(); undoVoid(msg.undo); }}>{__('ফিরিয়ে আনুন')}</button>}{msg.change != null && <div className="chg">{__("ফেরত দিন: ")}{tk(msg.change)}{msg.due > 0 && __(" · বাকি {0}", [tk(msg.due)])}</div>}{last && !msg.err && msg.change != null && <button onClick={e => {
             e.stopPropagation();
@@ -549,10 +534,7 @@ export default function Sell() {
             setSel(-1);
           }
         }} />
-    <CameraScan onCode={scan} /><button className="ic" title={__("থিম")} onClick={() => {
-          localStorage.setItem('posTheme', light ? 'dark' : 'light');
-          setLight(!light);
-        }}>{light ? <Moon size={16} /> : <Sun size={16} />}</button></div>
+    <CameraScan onCode={scan} /><button className="ic" title={__("শর্টকাট সাহায্য (?)")} onClick={() => setHelpOpen(true)}><HelpCircle size={16} /></button><button className="ic" title={__("থিম")} onClick={onToggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button></div>
    <div className="crumb"><a onClick={() => setCat('')}>{__("হোম")}</a>{cat && <> › <b>{cat}</b></>}</div>
    <div className="plist"><div className="phead"><div>{__("পণ্যের নাম")}</div><div>{__("SKU/বার্কোড")}</div><div>{__("স্টক")}</div><div>{__("দাম")}</div></div>
     <div className="pbody">{!cat && !q && cats.map(c => <div key={c} className="prow cat" onClick={() => setCat(c)}><div className="pn"><Folder size={16} /><b>{c}</b></div><div /><div /><div /></div>)}
@@ -571,13 +553,14 @@ export default function Sell() {
               setTender('');
             }}>{v}</button>)}</div>
     <div className="pr"><div className="due"><small>{__("মোট দিতে হবে")}{roundBy !== 0 && <> · {__('রাউন্ডিং')} {signed(roundBy)}</>}</small><b>{tk(due)}</b></div>
-     <div className="pf"><input placeholder={__("কুপন কোড")} value={code} onChange={e => setCode(e.target.value)} /><button onClick={applyCode}>{__("প্রয়োগ")}</button><input placeholder={__("গিফট কার্ড")} value={gcode} onChange={e => setGcode(e.target.value)} /><button onClick={applyGift}>{__("প্রয়োগ")}</button><input placeholder={__('স্টোর ক্রেডিট কোড')} value={creditCode} onChange={e=>setCreditCode(e.target.value)} /><button onClick={applyStoreCredit}>{__('প্রয়োগ')}</button><input placeholder={__('ভাউচার কোড')} value={voucherCode} onChange={e=>setVoucherCode(e.target.value)} /><button onClick={applyVoucher}>{__('প্রয়োগ')}</button></div>
+     <div className="pf"><label>{__('কুপন কোড')}<input aria-label={__('কুপন কোড')} placeholder={__("কুপন কোড")} value={code} onChange={e => setCode(e.target.value)} /></label><button onClick={applyCode}>{__("প্রয়োগ")}</button><label>{__('গিফট কার্ড')}<input aria-label={__('গিফট কার্ড')} placeholder={__("গিফট কার্ড")} value={gcode} onChange={e => setGcode(e.target.value)} /></label><button onClick={applyGift}>{__("প্রয়োগ")}</button><label>{__('স্টোর ক্রেডিট কোড')}<input aria-label={__('স্টোর ক্রেডিট কোড')} placeholder={__('স্টোর ক্রেডিট কোড')} value={creditCode} onChange={e=>setCreditCode(e.target.value)} /></label><button onClick={applyStoreCredit}>{__('প্রয়োগ')}</button><label>{__('ভাউচার কোড')}<input aria-label={__('ভাউচার কোড')} placeholder={__('ভাউচার কোড')} value={voucherCode} onChange={e=>setVoucherCode(e.target.value)} /></label><button onClick={applyVoucher}>{__('প্রয়োগ')}</button></div>
+     {(disc > 0 || cd > 0) && <p className="mut" style={{ margin: '0 0 8px' }}>{isCashier ? __('ক্যাশিয়ার সর্বোচ্চ ১০% ডিসকাউন্ট দিতে পারবেন — এই বিলের সীমা {0}', [tk(manualCap + cd)]) : __('ডিসকাউন্টের সীমা: {0}', [tk(manualCap + cd)])}</p>}
      {(method === 'cash' || method === 'due') && <><input className="amt" type="number" autoFocus placeholder={method === 'due' ? __("এখন কত দিল (ঐচ্ছিক)") : __("ক্রেতার দেওয়া টাকা")} value={tender} onChange={e => setTender(e.target.value)} />
       {method === 'cash' && <div className="qk">{quick.map(x => <button key={x} onClick={() => setTender(String(x))}>{x === due ? __("ঠিক টাকা") : x}</button>)}</div>}
       {method === 'cash' && tender !== '' && given >= due && due > 0 && <div className="chg">{__("ফেরত টাকা: ")}{tk(change)}</div>}
       {method === 'due' && <div className="chg">{__('এখন জমা: ')}{tk(tender === '' ? 0 : Number(tender))} · {__('বাকি থাকবে: ')}{tk(Math.max(0, due - (tender === '' ? 0 : Number(tender))))}</div>}</>}
      {msg?.err && <div className="msg err">{msg.t}</div>}</div></div>
-   <div className="df"><button onClick={() => setPayOpen(false)}>{__("বন্ধ")}</button><button className="b-pay" disabled={busy || !lines.length} onClick={pay}>{busy ? '...' : __("নিশ্চিত করুন — {0}", [tk(due)])}</button></div></div></div>}
+   <div className="df"><button onClick={() => { setPayOpen(false); dueOkRef.current = false; setDueStep(0); }}>{__("বন্ধ")}</button><button className="b-pay" aria-busy={busy} disabled={busy || !lines.length} onClick={pay}>{busy ? <><span className="spin" aria-hidden="true" /> {__('প্রসেস হচ্ছে...')}</> : __("নিশ্চিত করুন — {0}", [tk(due)])}</button></div></div></div>}
   {discOpen && <div className="mdl" onClick={() => setDiscOpen(false)}><div className="dlg" style={{ maxWidth: 360 }} onClick={e => e.stopPropagation()}>
    <div className="dh"><b>{__('ডিসকাউন্ট')}</b><button onClick={() => setDiscOpen(false)}><X size={16} /></button></div>
    <div className="pb" style={{ display: 'block' }}>
@@ -593,5 +576,30 @@ export default function Sell() {
           display: 'grid',
           gap: 6
         }}>{!held.length && <p>{__("কোনো হোল্ড বিল নেই")}</p>}{held.map((h, i) => <button key={i} className="held-item" onClick={() => recall(i)}><b>{h.customerName || cs.find(c => String(c.id) === String(h.cust))?.name || __("খুচরা ক্রেতা")}</b><span>{new Date(h.t).toLocaleTimeString()} · {h.n || Object.keys(h.cart).length}{__(" আইটেম")} · {tk(h.total || 0)}</span></button>)}</div></div></div>}
+  <ConfirmModal open={confirmVoid} title={__('বিল বাতিল')} danger confirmLabel={__('বিল বাতিল করুন')}
+    message={__('বিল বাতিল করবেন? কার্টের সব আইটেম মুছে যাবে।')}
+    onConfirm={doVoidBill} onClose={() => setConfirmVoid(false)} />
+  <PromptModal open={custModal} title={__('নতুন কাস্টমার')} initial={{}} submitLabel={__('যোগ করুন')}
+    fields={[{ key: 'name', label: __('কাস্টমারের নাম'), required: true }, { key: 'phone', label: __('ফোন (ঐচ্ছিক)') }]}
+    onSubmit={addCust} onClose={() => setCustModal(false)} />
+  <ConfirmModal open={dueStep === 1} title={__('বাকি বিক্রি')} confirmLabel={__('হ্যাঁ, বাকিতে রাখুন')}
+    message={__('এই বিক্রিটি বাকিতে রাখবেন? কাস্টমারের হিসাবে বাকি যোগ হবে।')}
+    onConfirm={() => setDueStep(2)} onClose={() => setDueStep(0)} />
+  <ConfirmModal open={dueStep === 2} title={__('দ্বিতীয়বার নিশ্চিত করুন')} danger confirmLabel={__('হ্যাঁ, নিশ্চিত')}
+    message={__('দ্বিতীয়বার নিশ্চিত করুন: আপনি কি সত্যিই এই বিক্রিটি বাকিতে রাখতে চান?')}
+    onConfirm={() => { setDueStep(0); dueOkRef.current = true; pay(); }} onClose={() => { setDueStep(0); dueOkRef.current = false; }} />
+  <Modal open={helpOpen} title={__('কিবোর্ড শর্টকাট')} onClose={() => setHelpOpen(false)}>
+    <table className="keys"><tbody>
+      <tr><td><kbd>F2</kbd></td><td>{__('পণ্য খুঁজুন / স্ক্যান বক্সে যান')}</td></tr>
+      <tr><td><kbd>F4</kbd></td><td>{__('বিল হোল্ড করুন')}</td></tr>
+      <tr><td><kbd>F6</kbd></td><td>{__('হোল্ড করা বিল দেখুন / ফিরিয়ে আনুন')}</td></tr>
+      <tr><td><kbd>F9</kbd></td><td>{__('পেমেন্ট খুলুন / পেমেন্ট করুন')}</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>{__('পণ্যের তালিকায় ঘুরুন')}</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>{__('পণ্য কার্টে যোগ করুন')}</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>{__('খোঁজা মুছুন / মোডাল বন্ধ করুন')}</td></tr>
+      <tr><td><kbd>?</kbd></td><td>{__('এই সাহায্য দেখুন')}</td></tr>
+    </tbody></table>
+  </Modal>
+  {searching && <div className="msg" role="status" style={{ position: 'fixed', bottom: 76, right: 12, zIndex: 60 }}>{__('খুঁজছি...')}</div>}
  </div>;
 }

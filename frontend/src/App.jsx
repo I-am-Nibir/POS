@@ -1,9 +1,9 @@
 import {__} from './i18n.js';
-import { rl, tv, srv, lang, setLang } from './i18n.js';
+import { rl, tv, srv, lang, setLang, onLangChange } from './i18n.js';
 import { adoptOldStorage } from './store.js';
 import { useState, useEffect } from 'react';
 import { receipt } from './receipt.js';
-import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard, Coins, Percent } from 'lucide-react';
+import { ShoppingCart, Package, Users as UsersIcon, Boxes, Wallet, Tag, Printer, BarChart3, ShieldCheck, LogOut, LayoutDashboard, Moon, Sun, ArrowLeftRight, Trophy, ChevronDown, UserRound, CreditCard, Coins, Percent, FileText, ClipboardList, ClipboardCheck, PieChart, BookOpen, Type } from 'lucide-react';
 import { Customers, Stock, Finance } from './Extra.jsx';
 import SellPOS from './Sell.jsx';
 import Dash from './Dash.jsx';
@@ -15,19 +15,21 @@ import Exchange from './Exchange.jsx';
 import Subscription, { subText } from './Subscription.jsx';
 import { saveSub } from './offline.js';
 import { ProductsPro, Promos, Labels, Reports, Users, CameraScan } from './Extra2.jsx';
+import { AuditLog, CustomerDetail, PurchaseOrders, SupplierLedger, StocktakeScreen, P1Reports } from './P1Screens.jsx';
+import { ErrorBoundary } from './ErrorBoundary.jsx';
 const S = {
     font: 'system-ui,sans-serif'
   },
   card = {
-    border: '1px solid #ddd',
+    border: '1px solid var(--bd, #ddd)',
     borderRadius: 8,
     padding: 12
   },
   btn = {
     padding: '8px 14px',
     borderRadius: 6,
-    border: '1px solid #333',
-    background: '#111',
+    border: '1px solid #0d9488',
+    background: '#0d9488',
     color: '#fff',
     cursor: 'pointer'
   };
@@ -63,6 +65,24 @@ export async function api(p, o = {}) {
   }
   return j;
 }
+// Same as api() but returns {rows, total} using the X-Total-Count header,
+// for server-side paginated lists (audit, purchase orders, stocktakes, sales).
+export async function apiPage(p, o = {}) {
+  const r = await fetch('/api' + p, {
+    ...o,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok() },
+    body: o.body && JSON.stringify(o.body)
+  }).catch(() => { throw new TypeError(__("সার্ভারের সাথে যোগাযোগ করা যায়নি")); });
+  const raw = await r.text();
+  let j;
+  try { j = raw ? JSON.parse(raw) : {}; } catch { throw new Error('Server returned an invalid response. (HTTP ' + r.status + ')'); }
+  if (!r.ok) {
+    if (r.status === 401 && tok()) { sessionStorage.clear(); location.reload(); }
+    if (r.status === 402) dispatchEvent(new Event('sub-expired'));
+    throw Object.assign(new Error(srv(j.error || ('HTTP ' + r.status))), { status: r.status });
+  }
+  return { rows: Array.isArray(j) ? j : (j.rows || []), total: Number(r.headers.get('X-Total-Count') || (Array.isArray(j) ? j.length : 0)) };
+}
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(sessionStorage.getItem('u') || 'null'));
   const [tab, setTab] = useState(() => {
@@ -70,7 +90,11 @@ export default function App() {
     return u && u.role !== 'cashier' ? 'dash' : 'pos';
   });
   const [dark, setDark] = useState(() => localStorage.getItem('dashTheme') === 'dark');
-  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab) }));
+  const [, setLangVersion] = useState(0);
+  const [fontSize, setFontSize] = useState(() => localStorage.getItem('fontSize') === 'large' ? 'large' : 'normal');
+  const [custDetailId, setCustDetailId] = useState(null);
+  useEffect(() => onLangChange(() => setLangVersion(v => v + 1)), []);
+  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab), stock: ['po','ledger','stocktake'].includes(tab) }));
   const [sub, setSub] = useState(null);
   const gotSub = s => { saveSub(s); setSub(s); };
   useEffect(() => {
@@ -91,7 +115,9 @@ export default function App() {
     { id:'pos', label:__("বিক্রি"), icon:ShoppingCart, show:true },
     { id:'products', label:__("পণ্য"), icon:Package, show:mgr },
     { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:__("কাস্টমার তালিকা"),icon:UserRound,show:true},{id:'loyalty',label:__("রিওয়ার্ড পয়েন্ট"),icon:Trophy,show:user.role==='admin'}] },
-    { id:'stock', label:__("স্টক/সাপ্লায়ার"), icon:Boxes, show:mgr },
+    { id:'stock', label:__("স্টক/সাপ্লায়ার"), icon:Boxes, show:mgr, children:[{id:'po',label:__("পারচেজ অর্ডার"),icon:ClipboardList,show:mgr},{id:'ledger',label:__("সাপ্লায়ার লেজার"),icon:BookOpen,show:mgr},{id:'stocktake',label:__("স্টকটেক"),icon:ClipboardCheck,show:mgr}] },
+    { id:'p1rep', label:__("উন্নত রিপোর্ট"), icon:PieChart, show:mgr },
+    { id:'audit', label:__("অডিট লগ"), icon:FileText, show:user.role==='admin' },
     { id:'finance', label:__("হিসাব"), icon:Wallet, show:mgr, children:[{id:'accounts',label:__("লাভ ও খরচ"),icon:CreditCard,show:mgr},{id:'exchange',label:__("পণ্য বদল"),icon:ArrowLeftRight,show:mgr}] },
     { id:'promo', label:__("কুপন/গিফট"), icon:Tag, show:mgr },
     { id:'labels', label:__("লেবেল"), icon:Printer, show:mgr },
@@ -107,7 +133,7 @@ export default function App() {
   const renderNavItem = (item, nested=false) => <button key={item.id} className={(tab===item.id?'on ':'')+(nested?'nav-subitem':'')} title={item.label} onClick={()=>setTab(item.id)}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span></button>;
   // মেয়াদ শেষ বা ৩ দিনের কম থাকলে সবাই দেখে; trial চলাকালে admin সবসময় দেখে
   const warn = sub && sub.expiresAt && tab !== 'sub' && (sub.expired || sub.daysLeft <= 3 || (sub.trial && user.role === 'admin'));
-  return <div className={'shell' + (tab === 'pos' ? ' posmode' : '')}>
+  return <div className={'shell' + (tab === 'pos' ? ' posmode' : '') + (fontSize === 'large' ? ' font-large' : '')}>
   <aside className="aside"><div className="brand">{tab === 'pos' ? 'D' : 'Dokan POS'}</div>
    {NAV.filter(n=>n.show).map(item=>item.children ? <div className="nav-group" key={item.id}><button className={'nav-parent '+(item.children.some(c=>c.id===tab)?'on':'')} title={item.label} onClick={()=>setExpanded(x=>({...x,[item.id]:!x[item.id]}))}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span><ChevronDown className={'nav-chevron '+(expanded[item.id]?'open':'')} size={15}/></button>{expanded[item.id]&&<div className="nav-children">{item.children.filter(c=>c.show).map(c=>renderNavItem(c,true))}</div>}</div> : renderNavItem(item))}
    <div style={{
@@ -117,12 +143,13 @@ export default function App() {
         localStorage.setItem('dashTheme', dark ? 'light' : 'dark');
         setDark(!dark);
       }}>{dark ? <Sun size={18} /> : <Moon size={18} />}<span>{dark ? __("লাইট থিম") : __("ডার্ক থিম")}</span></button>
+   <button title={__("ফন্টের আকার")} onClick={() => { const next = fontSize === 'large' ? 'normal' : 'large'; localStorage.setItem('fontSize', next); setFontSize(next); }}><Type size={18} /><span>{fontSize === 'large' ? __("ছোট ফন্ট") : __("বড় ফন্ট")}</span></button>
    <button title={__("লগআউট")} onClick={() => {
         sessionStorage.clear();
         setUser(null);
       }}><LogOut size={18} /><span>{__("লগআউট")}</span></button></aside>
-  <main className={'main' + (dark ? ' dark' : '')}>{warn && <div role="status" className={'subbar' + (sub.expired ? ' bad' : '')}><span>{subText(sub)}</span>{user.role === 'admin' && <button type="button" onClick={() => setTab('sub')}>{__("বিস্তারিত")}</button>}</div>}{tab === 'pos' ? <SellPOS /> : <><h2 className="ptitle">{label}</h2><div className="page">
-   {tab === 'dash' && <Dash />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'vat' && <VatSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && <Customers />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'rounding' && <RoundingSettings />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</main></div>;
+  <main className={'main' + (dark ? ' dark' : '')}><ErrorBoundary>{warn && <div role="status" className={'subbar' + (sub.expired ? ' bad' : '')}><span>{subText(sub)}</span>{user.role === 'admin' && <button type="button" onClick={() => setTab('sub')}>{__("বিস্তারিত")}</button>}</div>}{tab === 'pos' ? <SellPOS dark={dark} onToggleTheme={() => { localStorage.setItem('dashTheme', dark ? 'light' : 'dark'); setDark(!dark); }} /> : <><h2 className="ptitle">{label}</h2><div className="page">
+   {tab === 'dash' && <Dash onNavigate={setTab} />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'vat' && <VatSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && (custDetailId ? <CustomerDetail customerId={custDetailId} onBack={() => setCustDetailId(null)} onOpenCustomers={() => setCustDetailId(null)} /> : <Customers onDetail={setCustDetailId} />)}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'rounding' && <RoundingSettings />}{tab === 'audit' && <AuditLog />}{tab === 'po' && <PurchaseOrders />}{tab === 'ledger' && <SupplierLedger />}{tab === 'stocktake' && <StocktakeScreen />}{tab === 'p1rep' && <P1Reports />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</ErrorBoundary></main></div>;
 }
 const lastShop = () => { try { return localStorage.getItem('lastShop') || ''; } catch { return ''; } };
 function LangSwitch({

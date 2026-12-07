@@ -3,30 +3,33 @@ import { rl, tv, when } from './i18n.js';
 const ROLES = ['cashier', 'manager', 'admin'];
 import { useState, useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
-import { api, receipt } from './App.jsx';
+import { api, apiPage, receipt } from './App.jsx';
+import { ConfirmModal, PromptModal, NoticeModal } from './Modal.jsx';
+import { printExchangeReceipt } from './receipt.js';
+import { dh } from './tz.js';
 const box = {
-    border: '1px solid #e5e7eb',
+    border: '1px solid var(--bd, #e5e7eb)',
     borderRadius: 10,
     padding: 12,
     marginBottom: 12,
-    background: '#fff'
+    background: 'var(--cd, #fff)'
   },
   b = {
     padding: '6px 12px',
     borderRadius: 6,
-    border: '1px solid #111',
-    background: '#111',
+    border: '1px solid #0d9488',
+    background: '#0d9488',
     color: '#fff',
     cursor: 'pointer'
   };
 const tk = n => __("৳") + Number(n || 0).toLocaleString('en-IN');
-const dh = o => new Date(Date.now() + 6 * 3600e3 + o * 864e5).toISOString().slice(0, 10);
 const num = v => v === '' || v == null ? undefined : +v,
   str = v => v === '' || v == null ? undefined : v;
 export function CameraScan({
   onCode
 }) {
   const [on, setOn] = useState(false);
+  const [err, setErr] = useState('');
   const v = useRef();
   useEffect(() => {
     if (!on) return;
@@ -56,7 +59,7 @@ export function CameraScan({
         };
         tick();
       } catch {
-        alert(__("ক্যামেরা স্ক্যান সাপোর্ট নেই (Chrome + HTTPS লাগবে)"));
+        setErr(__('ক্যামেরা স্ক্যান সাপোর্ট নেই (Chrome + HTTPS লাগবে)'));
         setOn(false);
       }
     })();
@@ -65,7 +68,7 @@ export function CameraScan({
       s && s.getTracks().forEach(t => t.stop());
     };
   }, [on]);
-  return <><button style={b} onClick={() => setOn(!on)}>📷</button>{on && <video ref={v} style={{
+  return <><button style={b} onClick={() => { setErr(''); setOn(!on); }}>📷</button>{err && <span role="alert" style={{ color: '#b91c1c', fontSize: 12 }}>{err}</span>}{on && <video ref={v} style={{
       width: '100%',
       maxWidth: 300
     }} muted playsInline />}</>;
@@ -77,6 +80,7 @@ export function ProductsPro() {
   const [f, setF] = useState({});
   const [id, setId] = useState(null);
   const [e, setE] = useState('');
+  const [delProduct, setDelProduct] = useState(null);
   const load = () => api('/products/manage').then(setL);
   useEffect(() => {
     load();
@@ -137,14 +141,9 @@ export function ProductsPro() {
               setF(p);
               document.querySelector('.main')?.scrollTo(0, 0);
               window.scrollTo(0, 0);
-            }}>{__("এডিট")}</button> <button onClick={async () => {
-              if (confirm(__("মুছবেন?"))) {
-                await api('/products/' + p.id, {
-                  method: 'DELETE'
-                });
-                load();
-              }
-            }}>✕</button></td></tr>)}</tbody></table></div></div>;
+            }}>{__("এডিট")}</button> <button onClick={() => setDelProduct(p)}>✕</button></td></tr>)}</tbody></table></div>
+  <ConfirmModal open={!!delProduct} title={__('পণ্য মুছুন')} danger confirmLabel={__('মুছুন')} message={__('মুছবেন?')}
+    onConfirm={async () => { const pid = delProduct.id; setDelProduct(null); await api('/products/' + pid, { method: 'DELETE' }); load(); }} onClose={() => setDelProduct(null)} /></div>;
 }
 export function Promos() {
   const [c, setC] = useState([]);
@@ -154,6 +153,7 @@ export function Promos() {
   });
   const [amt, setAmt] = useState('');
   const [e, setE] = useState('');
+  const [giftCode, setGiftCode] = useState('');
   const load = () => {
     api('/coupons').then(setC);
     api('/giftcards').then(setG);
@@ -233,14 +233,15 @@ export function Promos() {
               amount: +amt
             }
           });
-          alert(__("গিফট কার্ড কোড: ") + r.code);
+          setGiftCode(r.code);
           setAmt('');
           load();
         }}>{__("তৈরি করুন")}</button></div>
   {g.map(x => <div key={x.id} style={{
         borderTop: '1px solid #eee',
         padding: 4
-      }}><b>{x.code}</b>{__(" — ব্যালান্স ")}{tk(x.balance)} / {tk(x.initial)}</div>)}</div></div>;
+      }}><b>{x.code}</b>{__(" — ব্যালান্স ")}{tk(x.balance)} / {tk(x.initial)}</div>)}</div>
+  <NoticeModal open={!!giftCode} title={__('গিফট কার্ড তৈরি হয়েছে')} message={__('গিফট কার্ড কোড: ') + giftCode} onClose={() => setGiftCode('')} /></div>;
 }
 function Bar({
   code
@@ -308,7 +309,7 @@ async function dl(t, from, to) {
       Authorization: 'Bearer ' + sessionStorage.getItem('t')
     }
   });
-  if (!r.ok) return alert(__("এক্সপোর্ট হয়নি"));
+  if (!r.ok) throw new Error(__("এক্সপোর্ট হয়নি"));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(await r.blob());
   a.download = t + '.xlsx';
@@ -318,28 +319,88 @@ const COL = { method: 'মাধ্যম', n: 'বিল', total: 'মোট', 
 export function Reports() {
   const [from, setFrom] = useState(dh(-29));
   const [to, setTo] = useState(dh(0));
+  const [preset, setPreset] = useState('month');
   const [r, setR] = useState();
   const [receiptCfg, setReceiptCfg] = useState({paper:'80',printMode:'manual'});
   const [printingId, setPrintingId] = useState(null);
+  const [exportErr, setExportErr] = useState('');
+  const [printErr, setPrintErr] = useState('');
+  // Server-side paginated sales list (P1 q/limit/offset + Phase 3 method/user/from/to)
+  const [sales, setSales] = useState([]);
+  const [salesTotal, setSalesTotal] = useState(0);
+  const [salesOffset, setSalesOffset] = useState(0);
+  const [sq, setSq] = useState('');
+  const [smethod, setSmethod] = useState('');
+  const [scashier, setScashier] = useState('');
+  const [users, setUsers] = useState([]);
+  const [salesLoading, setSalesLoading] = useState(false);
+  const PAGE = 50;
+  const applyPreset = p => {
+    setPreset(p);
+    if (p === 'today') { setFrom(dh(0)); setTo(dh(0)); }
+    else if (p === 'week') { setFrom(dh(-6)); setTo(dh(0)); }
+    else if (p === 'month') { setFrom(dh(-29)); setTo(dh(0)); }
+  };
+  const loadSales = async (off = salesOffset) => {
+    setSalesLoading(true);
+    try {
+      const qs = new URLSearchParams({ limit: String(PAGE), offset: String(off), from, to });
+      if (sq.trim()) qs.set('q', sq.trim());
+      if (smethod) qs.set('method', smethod);
+      if (scashier) qs.set('user', scashier);
+      const { rows, total } = await apiPage('/sales?' + qs.toString());
+      setSales(rows); setSalesTotal(total);
+    } catch (e) { setPrintErr(e.message); }
+    setSalesLoading(false);
+  };
   useEffect(() => { api(`/reports/detail?from=${from}&to=${to}`).then(setR); }, [from, to]);
-  useEffect(() => { api('/receipt-settings').then(setReceiptCfg).catch(()=>{}); }, []);
+  useEffect(() => { api('/receipt-settings').then(setReceiptCfg).catch(()=>{}); api('/users').then(setUsers).catch(()=>{}); }, []);
+  useEffect(() => { const t = setTimeout(() => { setSalesOffset(0); loadSales(0); }, sq ? 350 : 0); return () => clearTimeout(t); }, [from, to, sq, smethod, scashier]); // eslint-disable-line react-hooks/exhaustive-deps
   const reprintSale = async (id) => {
     const printWindow = window.open('', '_blank', 'width=380,height=700');
-    if (!printWindow) { alert(__('রসিদ খুলতে পপ-আপ অনুমতি দিন')); return; }
-    setPrintingId(id);
+    if (!printWindow) { setPrintErr(__('রসিদ খুলতে পপ-আপ অনুমতি দিন')); return; }
+    setPrintingId(id); setPrintErr('');
     try {
       const data = await api(`/sales/${id}/receipt`);
       const s = data.sale;
       receipt({invoice:s.invoice,rounding:s.rounding,created_at:s.created_at,status:s.status,customer:s.customer,cashier:s.cashier,method:s.method,paid:s.paid,pointsRedeemed:s.points_redeemed||0,pointsEarned:s.points_earned||0,pointsBalance:s.points_balance,change:Math.max(0,Number(s.paid||0)-Number(s.total||0)),due:Math.max(0,Number(s.total||0)-Number(s.paid||0))}, data.lines, s.total, s.vat, s.discount, receiptCfg, printWindow);
-    } catch (e) { printWindow.close(); alert(e.message); }
+    } catch (e) { printWindow.close(); setPrintErr(e.message); }
     finally { setPrintingId(null); }
   };
+  const doDl = async t => { setExportErr(''); try { await dl(t, from, to); } catch (e) { setExportErr(e.message); } };
   const T = ({h,rows,cols}) => <div style={box}><b>{h}</b><div className="scroll"><table width="100%"><thead><tr>{cols.map(c=><th key={c}>{__(COL[c])}</th>)}</tr></thead><tbody>{rows.map((x,i)=><tr key={i}>{cols.map(c=><td key={c}>{typeof x[c]==='number'&&c!=='qty'&&c!=='n'?tk(x[c]):tv(x[c])}</td>)}</tr>)}</tbody></table></div></div>;
-  return <div><div className="noprint" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12,alignItems:'center'}}><input type="date" value={from} onChange={x=>setFrom(x.target.value)}/>{__(' থেকে ')}<input type="date" value={to} onChange={x=>setTo(x.target.value)}/>
-  <button style={b} onClick={()=>dl('sales',from,to)}>{__('Excel: বিক্রি')}</button><button style={b} onClick={()=>dl('expenses',from,to)}>{__('Excel: খরচ')}</button><button style={b} onClick={()=>dl('products',from,to)}>{__('Excel: পণ্য/স্টক')}</button><button style={b} onClick={()=>window.print()}>{__('PDF / প্রিন্ট')}</button></div>
+  const kpi = r ? [
+    [__('মোট বিক্রি'), tk(r.byMethod.reduce((a, m) => a + m.total, 0))],
+    [__('বিল সংখ্যা'), r.byMethod.reduce((a, m) => a + m.n, 0)],
+    [__('সেরা পণ্যের বিক্রি'), tk((r.top[0]?.revenue) || 0)],
+    [__('রাউন্ডিং'), tk(r.byMethod.reduce((a, m) => a + (m.rounding || 0), 0))]
+  ] : [];
+  const salesPages = Math.max(1, Math.ceil(salesTotal / PAGE));
+  const salesCur = Math.floor(salesOffset / PAGE) + 1;
+  return <div><div className="noprint" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12,alignItems:'center'}}>
+  <div className="presets"><button className={preset==='today'?'on':''} onClick={()=>applyPreset('today')}>{__('আজ')}</button><button className={preset==='week'?'on':''} onClick={()=>applyPreset('week')}>{__('এই সপ্তাহ')}</button><button className={preset==='month'?'on':''} onClick={()=>applyPreset('month')}>{__('এই মাস')}</button></div>
+  <input type="date" value={from} onChange={x=>{setFrom(x.target.value);setPreset('custom')}}/>{__(' থেকে ')}<input type="date" value={to} onChange={x=>{setTo(x.target.value);setPreset('custom')}}/>
+  <button style={b} onClick={()=>doDl('sales')}>{__('Excel: বিক্রি')}</button><button style={b} onClick={()=>doDl('expenses')}>{__('Excel: খরচ')}</button><button style={b} onClick={()=>doDl('products')}>{__('Excel: পণ্য/স্টক')}</button><button style={b} onClick={()=>window.print()}>{__('PDF / প্রিন্ট')}</button></div>
+  {exportErr && <p role="alert" className="notice bad">{exportErr}</p>}
+  {printErr && <p role="alert" className="notice bad">{printErr} <button onClick={()=>setPrintErr('')}>×</button></p>}
   <h3 style={{margin:'0 0 8px'}}>{__('রিপোর্ট: ')}{from} → {to}</h3>
+  {r && <div className="totals">{kpi.map(([l, v]) => <div key={l} className="tile"><small>{l}</small><b>{v}</b></div>)}</div>}
   {r&&<><T h={__('পেমেন্ট পদ্ধতি')} rows={r.byMethod} cols={['method','n','total','rounding']}/><T h={__('ক্যাটাগরি অনুযায়ী')} rows={r.byCategory} cols={['category','qty','revenue']}/><T h={__('সেরা ২০ পণ্য')} rows={r.top.map(x=>({...x,name:`${x.name} ${x.size||''} ${x.color||''}`}))} cols={['name','qty','revenue']}/>
-  <div style={box}><b>{__('বিক্রির তালিকা (সর্বোচ্চ ৫০০)')}</b><div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা','মোট'].map(h=><th key={h}>{__(h)}</th>)}<th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>{r.sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td>{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}</tbody></table></div></div></>}</div>;
+  <div style={box}><b>{__('বিক্রির তালিকা')}</b>
+  <div className="inline" style={{ marginTop: 8 }}>
+    <input placeholder={__('ইনভয়েস / কাস্টমার খুঁজুন')} value={sq} onChange={e=>setSq(e.target.value)} />
+    <select aria-label={__('ক্যাশিয়ার')} value={scashier} onChange={e=>setScashier(e.target.value)}><option value="">{__('সব ক্যাশিয়ার')}</option>{users.map(u=><option key={u.id} value={u.id}>{u.username}</option>)}</select>
+    <select aria-label={__('পেমেন্ট পদ্ধতি')} value={smethod} onChange={e=>setSmethod(e.target.value)}><option value="">{__('সব পদ্ধতি')}</option>{['cash','card','bkash','nagad','due'].map(m=><option key={m} value={m}>{tv(m)}</option>)}</select>
+  </div>
+  <div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা','মোট'].map(h=><th key={h}>{__(h)}</th>)}<th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>
+  {salesLoading ? <tr><td colSpan="7">{__('লোড হচ্ছে...')}</td></tr> : !sales.length ? <tr><td colSpan="7">{__('তথ্য নেই')}</td></tr> :
+  sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td>{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}
+  </tbody></table></div>
+  <div className="inline" style={{ marginTop: 10 }}>
+    <button disabled={salesOffset<=0} onClick={()=>{const o=Math.max(0,salesOffset-PAGE);setSalesOffset(o);loadSales(o);}}>{__('আগে')}</button>
+    <span>{__('পাতা {0} / {1}', [salesCur, salesPages])} · {__('মোট {0}', [salesTotal])}</span>
+    <button disabled={salesOffset+PAGE>=salesTotal} onClick={()=>{const o=salesOffset+PAGE;setSalesOffset(o);loadSales(o);}}>{__('পরে')}</button>
+  </div></div></>}</div>;
 }
 export function Users() {
   const [l, setL] = useState([]);
@@ -347,6 +408,8 @@ export function Users() {
     role: 'cashier'
   });
   const [e, setE] = useState('');
+  const [resetUser, setResetUser] = useState(null);
+  const [delUser, setDelUser] = useState(null);
   const me = JSON.parse(sessionStorage.getItem('u')).id;
   const load = () => api('/users').then(setL);
   useEffect(() => {
@@ -358,9 +421,10 @@ export function Users() {
         method: 'PUT',
         body
       });
+      setE('');
       load();
     } catch (x) {
-      alert(x.message);
+      setE(x.message);
     }
   };
   return <div><div style={box}><b>{__("নতুন ইউজার")}</b><div style={{
@@ -393,7 +457,7 @@ export function Users() {
           } catch (x) {
             setE(x.message);
           }
-        }}>{__("তৈরি")}</button><span style={{
+        }}>{__("তৈরি")}</button><span role="alert" style={{
           color: 'red'
         }}>{e}</span></div></div>
   <div className="scroll"><table width="100%"><thead><tr><th>{__('ইউজারনেম')}</th><th>{__('ভূমিকা')}</th><th /></tr></thead><tbody>{l.map(u => <tr key={u.id} style={{
@@ -404,21 +468,12 @@ export function Users() {
             })}>{ROLES.map(r => <option key={r} value={r}>{rl(r)}</option>)}</select></td>
    <td><button disabled={u.id === me} onClick={() => up(u.id, {
               active: !u.active
-            })}>{u.active ? __("বন্ধ করুন") : __("চালু করুন")}</button> <button onClick={() => {
-              const p = prompt(__("নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)"));
-              if (p) up(u.id, {
-                password: p
-              });
-            }}>{__("পাসওয়ার্ড রিসেট")}</button> <button disabled={u.id === me} onClick={async () => {
-              if (confirm(__("ইউজার মুছবেন?"))) {
-                try {
-                  await api('/users/' + u.id, {
-                    method: 'DELETE'
-                  });
-                  load();
-                } catch (x) {
-                  alert(x.message);
-                }
-              }
-            }}>{__("ইউজার মুছুন")}</button></td></tr>)}</tbody></table></div></div>;
+            })}>{u.active ? __("বন্ধ করুন") : __("চালু করুন")}</button> <button onClick={() => setResetUser(u)}>{__("পাসওয়ার্ড রিসেট")}</button> <button disabled={u.id === me} onClick={() => setDelUser(u)}>{__("ইউজার মুছুন")}</button></td></tr>)}</tbody></table></div>
+  <PromptModal open={!!resetUser} title={__('পাসওয়ার্ড রিসেট')} initial={{}} submitLabel={__('পাসওয়ার্ড বদলান')}
+    fields={[{ key: 'password', label: __('নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)'), type: 'password', required: true, minLength: 8 }]}
+    onSubmit={vals => { const u = resetUser; setResetUser(null); up(u.id, { password: vals.password }); }} onClose={() => setResetUser(null)} />
+  <ConfirmModal open={!!delUser} title={__('ইউজার মুছুন')} danger confirmLabel={__('মুছুন')}
+    message={__('ইউজার মুছবেন?')}
+    onConfirm={async () => { const u = delUser; setDelUser(null); try { await api('/users/' + u.id, { method: 'DELETE' }); load(); } catch (x) { setE(x.message); } }} onClose={() => setDelUser(null)} />
+  </div>;
 }

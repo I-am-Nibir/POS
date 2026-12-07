@@ -3,6 +3,8 @@ import { ph, cat, tv, when } from './i18n.js';
 import { esc, receiptDefaults, receiptCss, receiptHeader, printDocument } from './receipt.js';
 import React, { useState, useEffect } from 'react';
 import { api } from './App.jsx';
+import { dh } from './tz.js';
+import { ConfirmModal, PromptModal } from './Modal.jsx';
 const box = {
     border: '1px solid #ddd',
     borderRadius: 8,
@@ -12,8 +14,8 @@ const box = {
   b = {
     padding: '6px 12px',
     borderRadius: 6,
-    border: '1px solid #333',
-    background: '#111',
+    border: '1px solid #0d9488',
+    background: '#0d9488',
     color: '#fff',
     cursor: 'pointer'
   };
@@ -48,8 +50,8 @@ function Form({
 }
 
 const payLabel={cash:'ক্যাশ',bkash:'বিকাশ',nagad:'নগদ (Nagad)',card:'কার্ড',exchange:'এক্সচেঞ্জে সমন্বয়'};
-function printDueReceipt(p){
-  const w=window.open('','_blank','width=380,height=600');if(!w){alert(__('রসিদ খুলতে পপ-আপ অনুমতি দিন'));return}
+function printDueReceipt(p, onPopupBlocked){
+  const w=window.open('','_blank','width=380,height=600');if(!w){if(onPopupBlocked)onPopupBlocked();return}
   const row=(k,v)=>`<div class="line"><span>${esc(k)}</span><b>${esc(v)}</b></div>`,tk=n=>'৳'+Number(n).toFixed(2);
   api('/receipt-settings').catch(()=>({})).then(saved=>{
     const s={...receiptDefaults,...saved};
@@ -57,7 +59,7 @@ function printDueReceipt(p){
   });
 }
 
-export function Customers() {
+export function Customers({ onDetail }) {
   const me=JSON.parse(sessionStorage.getItem('u')||'{}');
   const [l,setL]=useState([]);
   const [expandedCustomer,setExpandedCustomer]=useState(null);
@@ -67,15 +69,17 @@ export function Customers() {
   const [ledgerError,setLedgerError]=useState('');
   const [pay,setPay]=useState(null);
   const [paying,setPaying]=useState(false);
+  const [payErr,setPayErr]=useState('');
+  const [popupBlocked,setPopupBlocked]=useState(false);
   const [lastPayment,setLastPayment]=useState(null);
   const [payments,setPayments]=useState([]);
   const canSeePayments=me.role!=='cashier';
   const load=()=>{api('/customers').then(setL);if(canSeePayments)api('/due-payments').then(setPayments).catch(()=>{})};
   useEffect(()=>{load()},[]);
-  const collect=async()=>{const amount=Number(pay.amount);if(!(amount>0)){alert(__('সঠিক টাকার পরিমাণ লিখুন'));return}
-    setPaying(true);
+  const collect=async()=>{const amount=Number(pay.amount);if(!(amount>0)){setPayErr(__('সঠিক টাকার পরিমাণ লিখুন'));return}
+    setPaying(true); setPayErr('');
     try{const r=await api(`/customers/${pay.id}/pay`,{method:'POST',body:{amount,method:pay.method}});setPay(null);setLastPayment(r.payment);load()}
-    catch(e){alert(e.message)}finally{setPaying(false)}};
+    catch(e){setPayErr(e.message)}finally{setPaying(false)}};
   const showLedger=async(customer,tab='credit')=>{
     if(expandedCustomer?.id===customer.id && ledgerTab===tab){setExpandedCustomer(null);setLedgerData(null);return}
     setExpandedCustomer(customer);setLedgerTab(tab);setLedgerData(null);setLedgerError('');setLedgerLoading(true);
@@ -107,11 +111,13 @@ export function Customers() {
     </div>
   </td></tr>;
   return <div>
-    {lastPayment&&<div style={box}>{__('জমা হয়েছে')}: <b>{lastPayment.receipt_no}</b> · {money(lastPayment.amount)} <button style={b} onClick={()=>printDueReceipt(lastPayment)}>{__('রসিদ প্রিন্ট')}</button> <button onClick={()=>setLastPayment(null)}>×</button></div>}
+    {lastPayment&&<div style={box}>{__('জমা হয়েছে')}: <b>{lastPayment.receipt_no}</b> · {money(lastPayment.amount)} <button style={b} onClick={()=>printDueReceipt(lastPayment,()=>setPopupBlocked(true))}>{__('রসিদ প্রিন্ট')}</button> <button onClick={()=>setLastPayment(null)}>×</button></div>}
+    {popupBlocked&&<div className="msg err" role="alert">{__('রসিদ খুলতে পপ-আপ অনুমতি দিন')} <button onClick={()=>setPopupBlocked(false)}>×</button></div>}
     <Form label={__('কাস্টমার যোগ')} fields={['name','phone']} onSubmit={async f=>{await api('/customers',{method:'POST',body:{name:f.name,phone:f.phone||undefined}});load()}} />
     <div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th align="left">{__('নাম')}</th><th>{__('ফোন')}</th><th>{__('বাকি')}</th><th>{__('পয়েন্ট')}</th><th></th></tr></thead><tbody>
       {l.map(c=><React.Fragment key={c.id}>
         <tr><td>{c.name}</td><td>{c.phone}</td><td>{money(c.due)}</td><td>{c.points||0}</td><td style={{whiteSpace:'nowrap'}}>
+          {onDetail&&<button onClick={()=>onDetail(c.id)}>{__('বিস্তারিত')}</button>}
           {me.role!=='cashier'&&<button onClick={()=>showLedger(c,'credit')}>{expandedCustomer?.id===c.id?__('খতিয়ান বন্ধ'):__('খতিয়ান')}</button>}
           {c.due>0&&<button onClick={()=>{setLastPayment(null);setPay({id:c.id,amount:'',method:'cash'})}}>{__('বাকি আদায়')}</button>}
         </td></tr>
@@ -121,12 +127,13 @@ export function Customers() {
           <select value={pay.method} onChange={e=>setPay({...pay,method:e.target.value})}>{['cash','bkash','nagad','card'].map(m=><option key={m} value={m}>{__(payLabel[m])}</option>)}</select>
           <button style={b} disabled={paying} onClick={collect}>{__('জমা নিন')}</button>
           <button onClick={()=>setPay(null)}>{__('বাতিল')}</button>
+          {payErr&&<span role="alert" style={{color:'#b91c1c',fontWeight:600}}>{payErr}</span>}
         </div></td></tr>}
         {expandedCustomer?.id===c.id&&ledgerPanel(c)}
       </React.Fragment>)}
     </tbody></table></div>
     {canSeePayments&&<div style={{...box,marginTop:16}}><b>{__('বাকি জমার রেকর্ড')}</b><div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['রসিদ নম্বর','তারিখ','কাস্টমার','জমা','এখন বাকি','মাধ্যম','গ্রহণকারী'].map(h=><th key={h} align="left">{__(h)}</th>)}<th></th></tr></thead><tbody>
-      {payments.length?payments.map(p=><tr key={p.id}><td>{p.receipt_no}</td><td>{new Date(p.created_at.replace(' ','T')+'Z').toLocaleString('en-GB',{timeZone:'Asia/Dhaka'})}</td><td>{p.customer}</td><td>{money(p.amount)}</td><td>{money(p.due_after)}</td><td>{__(payLabel[p.method]||p.method)}</td><td>{p.collected_by_name||'—'}</td><td><button onClick={()=>printDueReceipt(p)}>{__('রসিদ')}</button></td></tr>):<tr><td colSpan="8">{__('এখনো কোনো জমা নেই')}</td></tr>}
+      {payments.length?payments.map(p=><tr key={p.id}><td>{p.receipt_no}</td><td>{new Date(p.created_at.replace(' ','T')+'Z').toLocaleString('en-GB',{timeZone:'Asia/Dhaka'})}</td><td>{p.customer}</td><td>{money(p.amount)}</td><td>{money(p.due_after)}</td><td>{__(payLabel[p.method]||p.method)}</td><td>{p.collected_by_name||'—'}</td><td><button onClick={()=>printDueReceipt(p,()=>setPopupBlocked(true))}>{__('রসিদ')}</button></td></tr>):<tr><td colSpan="8">{__('এখনো কোনো জমা নেই')}</td></tr>}
     </tbody></table></div></div>}
   </div>;
 }
@@ -134,6 +141,8 @@ export function Stock() {
   const [sup, setSup] = useState([]);
   const [pr, setPr] = useState([]);
   const [m, setM] = useState('');
+  const [paySup, setPaySup] = useState(null);
+  const [payErr, setPayErr] = useState('');
   const load = () => {
     api('/suppliers').then(setSup);
     api('/products').then(setPr);
@@ -168,22 +177,12 @@ export function Stock() {
         });
         load();
       }} />
-   {sup.map(s => <div key={s.id}>{s.name}{__(" — পাওনা: ")}{s.due} {s.due > 0 && <button onClick={async () => {
-          const a = +prompt(__("কত দিলেন?"));
-          if (a) {
-            try {
-              await api(`/suppliers/${s.id}/pay`, {
-                method: 'POST',
-                body: {
-                  amount: a
-                }
-              });
-              load();
-            } catch (e) {
-              alert(e.message);
-            }
-          }
-        }}>{__("পরিশোধ")}</button>}</div>)}</div>
+   {sup.map(s => <div key={s.id}>{s.name}{__(" — পাওনা: ")}{s.due} {s.due > 0 && <button onClick={() => { setPayErr(''); setPaySup(s); }}>{__("পরিশোধ")}</button>}</div>)}
+   {payErr && <p role="alert" style={{ color: '#b91c1c', fontWeight: 600 }}>{payErr}</p>}
+   <PromptModal open={!!paySup} title={__('সাপ্লায়ার পেমেন্ট')} initial={{}} submitLabel={__('পরিশোধ')}
+     fields={[{ key: 'amount', label: __('কত দিলেন?'), type: 'number', required: true, min: 0 }]}
+     onSubmit={async vals => { const a = Number(vals.amount); if (!(a > 0)) return; try { await api(`/suppliers/${paySup.id}/pay`, { method: 'POST', body: { amount: a } }); setPaySup(null); load(); } catch (e) { setPayErr(e.message); } }}
+     onClose={() => setPaySup(null)} /></div>
   <div style={box}><b>{__("মাল কেনা (পারচেজ)")}</b><Form label={__("স্টক যোগ")} options={{ supplierId: supOpts, productId: prOpts }} fields={['supplierId', 'productId', 'qty', 'cost', 'paid']} onSubmit={async f => {
         await api('/purchases', {
           method: 'POST',
@@ -213,7 +212,6 @@ export function Stock() {
   <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('স্টক ')}</th></tr></thead><tbody>{pr.map(p => <tr key={p.id}><td>{p.name} {p.size} {p.color}</td><td>{p.stock}</td></tr>)}</tbody></table></div></div>;
 }
 const tk = n => (n < 0 ? '−' : '') + __("৳") + Math.abs(Number(n)).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
-const dh = o => new Date(Date.now() + 6 * 3600e3 + o * 864e5).toISOString().slice(0, 10);
 export function Finance() {
   const role = JSON.parse(sessionStorage.getItem('u')).role;
   const [g, setG] = useState('day');
@@ -225,6 +223,7 @@ export function Finance() {
     category: 'Rent'
   });
   const [e, setE] = useState('');
+  const [delExpense, setDelExpense] = useState(null);
   const load = () => {
     api(`/reports/series?group=${g}&from=${from}&to=${to}`).then(setRows);
     api(`/expenses?from=${from}&to=${to}`).then(setEx);
@@ -335,13 +334,8 @@ export function Finance() {
         justifyContent: 'space-between',
         borderTop: '1px solid #eee',
         padding: '4px 0'
-      }}><span>{x.date} · {cat(x.category)} · {x.title}</span><span>{tk(x.amount)} {role === 'admin' && <button onClick={async () => {
-            if (confirm(__("মুছবেন?"))) {
-              await api('/expenses/' + x.id, {
-                method: 'DELETE'
-              });
-              load();
-            }
-          }}>✕</button>}</span></div>)}</div>
+      }}><span>{x.date} · {cat(x.category)} · {x.title}</span><span>{tk(x.amount)} {role === 'admin' && <button onClick={() => setDelExpense(x)}>✕</button>}</span></div>)}
+   <ConfirmModal open={!!delExpense} title={__('খরচ মুছুন')} danger confirmLabel={__('মুছুন')} message={__('মুছবেন?')}
+     onConfirm={async () => { const id = delExpense.id; setDelExpense(null); await api('/expenses/' + id, { method: 'DELETE' }); load(); }} onClose={() => setDelExpense(null)} /></div>
   </div>;
 }

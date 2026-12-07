@@ -3,7 +3,7 @@ import JsBarcode from 'jsbarcode';
 import { __, tv } from './i18n.js';
 
 export const receiptDefaults = {
-  paper: '80', printMode: 'manual', name: 'Dokan POS', address: '', phone: '', email: '', website: '', logo: '', logoSize: 'large', nameSize: 'small',
+  paper: '80', printMode: 'manual', name: 'Dokan POS', address: '', phone: '', email: '', website: '', logo: '', logoSize: 'large', nameSize: 'small', bin: '', showBin: false,
   thankYou: 'Thank you for your purchase!', footer: '', showLogo: true, showName: true, showAddress: true, showPhone: true, showEmail: true, showWebsite: false,
   showCustomer: true, showCashier: true, showProductId: false, showTax: true, showDiscount: true, showPayment: true, showBarcode: false, showThankYou: true, showFooter: true,
   showExchangePolicy: true, exchangeDays: 5, exchangePolicyText: '1. Exchange is allowed within {days} days of purchase.\n2. Products must be unused and in their original condition.\n3. Damaged, used or altered products are not eligible for exchange.\n4. Original purchase receipt or invoice is required.\n5. Partial and full exchanges are allowed, subject to the above conditions.',
@@ -35,7 +35,7 @@ hr{border:0;border-top:1px dashed #000;margin:6px 0}.line{display:flex;justify-c
 }
 
 export function receiptHeader(s) {
-  const contact = [s.showAddress && text(s.address) && lines_(s.address), s.showPhone && text(s.phone) && `${esc(__('ফোন'))}: ${esc(s.phone)}`,
+  const contact = [s.showBin && text(s.bin) && `BIN: ${esc(s.bin)}`, s.showAddress && text(s.address) && lines_(s.address), s.showPhone && text(s.phone) && `${esc(__('ফোন'))}: ${esc(s.phone)}`,
     s.showEmail && text(s.email) && esc(s.email), s.showWebsite && text(s.website) && esc(s.website)].filter(Boolean);
   return `<header class="c">${s.showLogo && s.logo ? `<img class="logo" alt="" src="${esc(s.logo)}">` : ''}${s.showName && text(s.name) ? `<div class="name">${esc(s.name)}</div>` : ''}${contact.length ? `<div class="contact">${contact.join('<br>')}</div>` : ''}</header>`;
 }
@@ -96,4 +96,35 @@ export function printDocument(w, html, paper) {
 export function receipt(r, lines, total, vat, disc, settings = {}, targetWindow = null) {
   const w = targetWindow || window.open('', '_blank', 'width=380,height=700'); if (!w) return;
   printDocument(w, receiptHtml(r, lines, total, vat, disc, settings), settings.paper);
+}
+
+// Exchange receipt (GET /api/exchange/:id/receipt) — renders like a sale receipt:
+// returned items as negative lines, replacements as positive lines, then top-up
+// cash collected, credit (code + value) and due adjustment as footer lines.
+export function exchangeReceiptHtml(data, settings = {}) {
+  const s = { ...receiptDefaults, ...settings };
+  const { exchange, sale, returnedItems, replacements, totals, topUp, credit, dueAdjusted } = data;
+  const items = [
+    ...(returnedItems || []).map(it => `<div class="item"><b>${esc(it.name)}</b><div class="line"><span>−${it.qty} × ${num(it.unitValue)}</span><span>−${num(it.qty * it.unitValue)}</span></div></div>`),
+    ...(replacements || []).map(it => `<div class="item"><b>${esc(it.name)}</b><div class="line"><span>${it.qty} × ${num(it.unitPrice)}</span><span>${num(it.qty * it.unitPrice)}</span></div></div>`)
+  ].join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(exchange.code)}</title><style>${receiptCss(s)}</style></head><body>${receiptHeader(s)}<hr>`
+    + row(__('এক্সচেঞ্জ নম্বর'), exchange.code) + row(__('তারিখ'), stamp(exchange.createdAt))
+    + row(__('ইনভয়েস'), sale.invoice) + row(__('কাস্টমার'), sale.customer || __('খুচরা ক্রেতা'))
+    + (exchange.processedBy ? row(__('করেছেন'), exchange.processedBy) : '')
+    + (exchange.reason ? row(__('কারণ'), exchange.reason) : '')
+    + `<hr><div class="line head"><span>${esc(__('পণ্য'))}</span><span>${esc(__('টাকা'))}</span></div>${items}<hr>`
+    + row(__('ফেরত মূল্য'), '−' + num(totals.returnedValue))
+    + row(__('নতুন পণ্যের মূল্য'), num(totals.replacementValue))
+    + (totals.rounding ? row(__('রাউন্ডিং'), (totals.rounding > 0 ? '+' : '-') + num(Math.abs(totals.rounding))) : '')
+    + (topUp?.extraPaid > 0 ? row(__('নগদ নেওয়া হয়েছে'), num(topUp.extraPaid)) : '')
+    + (credit && (credit.mode === 'store_credit' || credit.mode === 'voucher') && credit.value > 0 ? row(tv(credit.mode) + (credit.code ? ` (${credit.code})` : ''), num(credit.value)) : '')
+    + (credit?.balance > 0 ? row(__('ক্রেডিট ব্যালান্স'), num(credit.balance)) : '')
+    + (dueAdjusted ? row(__('বাকি থেকে কাটা হয়েছে'), '−' + num(dueAdjusted)) : '')
+    + `<hr><div class="c thanks">${esc(__('ধন্যবাদ!'))}</div></body></html>`;
+}
+export function printExchangeReceipt(data, settings = {}, targetWindow = null) {
+  const w = targetWindow || window.open('', '_blank', 'width=380,height=700'); if (!w) return false;
+  printDocument(w, exchangeReceiptHtml(data, settings), settings.paper);
+  return true;
 }
