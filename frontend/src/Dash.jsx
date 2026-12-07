@@ -98,6 +98,7 @@ export default function Dash({ onNavigate }) {
     const k = dh(i - 13);
     return (s14.data || []).find(r => r.period === k) || { period: k, revenue: 0 };
   });
+  const todayFull = (s14.data || []).find(r => r.period === to) || { revenue: 0, returns: 0, cogs: 0, expenses: 0, profit: 0 };
   const today = days[13], mx = Math.max(1, ...days.map(x => x.revenue));
   const sum = k => (sm.data || []).reduce((a, r) => a + r[k], 0), pf = sum('profit');
   const due = (cs.data || []).reduce((a, c) => a + c.due, 0);
@@ -119,6 +120,16 @@ export default function Dash({ onNavigate }) {
       if (v === null) return <Skeleton key={l} label={l} />;
       return <div key={l} className="kpi"><span className="ic" style={{ background: c }}><I size={20} /></span><div><small>{l}</small><b>{v}</b></div></div>;
     })}</div>
+    {s14.data && <div className="card today-sum"><h4>{__("আজকের হিসাব")}</h4>
+      <div className="sum-grid">
+        <div><small>{__("বিক্রি")}</small><b>{tk(todayFull.revenue)}</b></div>
+        <div><small>{__("পণ্য ফেরত")}</small><b>− {tk(todayFull.returns)}</b></div>
+        <div><small>{__("পণ্যের খরচ")}</small><b>− {tk(todayFull.cogs)}</b></div>
+        <div><small>{__("অন্যান্য খরচ")}</small><b>− {tk(todayFull.expenses)}</b></div>
+        <div className={'sum-profit ' + (todayFull.profit >= 0 ? 'good' : 'bad')}><small>{todayFull.profit >= 0 ? __("আজকের নিট লাভ") : __("আজকের নিট ক্ষতি")}</small><b>{tk(Math.abs(todayFull.profit))}</b></div>
+      </div>
+      <div className="inline"><button onClick={() => onNavigate('accounts')}>{__("দৈনিক খরচ যোগ ও পুরো হিসাব দেখুন")}</button></div>
+    </div>}
     <div className="g2">
       <div className="card"><h4>{__("গত ১৪ দিনের বিক্রি")}</h4>
         {s14.error ? <p className="err-text">{s14.error} <button onClick={s14.retry}>{__('আবার চেষ্টা করুন')}</button></p>

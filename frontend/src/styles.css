@@ -230,3 +230,41 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .keys kbd{background:var(--th,#f3f4f6);border:1px solid var(--bd,#d1d5db);border-bottom-width:2px;border-radius:4px;padding:2px 7px;font-family:inherit;font-weight:700}
 /* Dashboard footer: shift panel + demo data side by side on desktop */
 @media(max-width:900px){.dash-foot{grid-template-columns:1fr!important}}
+
+/* v15.5: এক্সচেঞ্জের পণ্য খোঁজা */
+.picker{position:relative;display:inline-flex;gap:6px;align-items:center;flex:1;min-width:220px}
+.picker input{flex:1;min-width:0}
+.picklist{position:absolute;left:0;right:0;top:100%;z-index:20;margin:2px 0 0;padding:0;list-style:none;background:var(--cd,#fff);border:1px solid var(--bd,#d1d5db);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);max-height:280px;overflow:auto}
+.picklist button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;color:inherit;min-height:44px}
+.picklist button:hover:not(:disabled){background:rgba(20,184,166,.15)}
+.picklist button:disabled{opacity:.5}
+.picked{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* v15.5: বাকি আদায়ের নিশ্চিতকরণ ও সফল বার্তা - বড়, আলাদা লাইনে, দুই থিমেই পড়া যায় */
+.confirm-rows{margin:0 0 16px;display:grid;gap:0;border:1px solid var(--border,#d1d5db);border-radius:8px;overflow:hidden}
+.confirm-rows>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;border-top:1px solid var(--border,#d1d5db);font-size:16px}
+.confirm-rows>div:first-child{border-top:0}
+.confirm-rows dt{margin:0;opacity:.8}
+.confirm-rows dd{margin:0;font-weight:700;text-align:right;overflow-wrap:anywhere}
+.confirm-rows .strong{background:var(--warn-bg,#fef3c7);color:var(--warn-text,#78350f);font-size:20px}
+.confirm-rows .strong dt{opacity:1}
+.due-success{font-size:16px;line-height:1.6}
+.due-success-title{font-size:20px}
+.due-success b{font-size:18px}
+.clickrow{cursor:pointer}.clickrow:hover,.clickrow.on{background:rgba(20,184,166,.14)}.clickrow:focus-visible{outline:2px solid #0f766e;outline-offset:-2px}
+.sum-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:8px 0 12px}
+.sum-grid>div{border:1px solid var(--border,#d1d5db);border-radius:8px;padding:10px;display:grid;gap:2px}
+.sum-grid small{opacity:.8}.sum-grid b{font-size:18px;overflow-wrap:anywhere}
+.sum-profit.good b{color:var(--good)}.sum-profit.bad b{color:var(--bad)}
+
+/* v15.5: ডায়ালগ (.dlg) বিক্রির পেজের বাইরে (.main) খুললে --bx/--fc ইত্যাদি সংজ্ঞায়িত ছিল না:
+   ব্যাকগ্রাউন্ড স্বচ্ছ হয়ে লেখা পেছনের পেজের সাথে মিশে যেত। এখন .main-এও মান আছে। */
+.main{--bx:#fff;--fc:#111827;--ed:#d1d5db;--in:#fff;--tb2:#f4f4f5;--hv:#e4e4e7}
+.main.dark{--bx:#1f2937;--fc:#e5e7eb;--ed:#374151;--in:#111827;--tb2:#374151;--hv:#4b5563}
+.dlg{background:var(--bx);color:var(--fc)}
+.dlg input,.dlg select,.dlg textarea{background:var(--in);color:var(--fc);border:1px solid var(--ed)}
+/* .page button:not([style]) (বিশেষত্ব 0,2,1) ডায়ালগের রঙিন বাটনকে ধূসর করে দিত */
+.page .df .b-warn{background:#fbbf24;color:#1c1917!important;border:0}
+.page .df .b-pay{background:var(--pay-bg,#15803d);color:#fff!important;border:0}
+.page .df .b-pay:disabled{background:#6b7280;color:#e5e7eb}
+.page .df .b-void{background:#dc2626;color:#fff!important;border:0}

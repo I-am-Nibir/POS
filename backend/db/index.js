@@ -65,7 +65,8 @@ const shopSchema = id => `shop_${Number(id)}`;
 const LEGACY_TABLES = ['users', 'products', 'sales', 'sale_items', 'shifts', 'audit', 'app_settings', 'settings', 'customers',
   'suppliers', 'purchases', 'purchase_items', 'expenses', 'return_items', 'points_ledger', 'due_payments', 'exchange_items',
   'exchanges', 'exchange_replacements', 'store_credits', 'exchange_vouchers', 'credit_ledger', 'voucher_redemptions',
-  'coupons', 'gift_cards', 'schema_migrations'];
+  'coupons', 'gift_cards', 'branch_stock', 'branches', 'payment_attempts', 'promotions', 'purchase_order_items',
+  'purchase_orders', 'stock_transfer_items', 'stock_transfers', 'stocktake_items', 'stocktakes', 'supplier_payments', 'schema_migrations'];
 const LEGACY_CODE = 'main';
 
 // একটা transaction; একই সময়ে অন্য migration বা দোকান তৈরি অপেক্ষা করে

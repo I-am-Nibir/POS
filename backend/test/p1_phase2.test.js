@@ -56,12 +56,12 @@ describe('Phase 2 P1', () => {
     const p = await s.product({ price: 100, cost: 60, stock: 10 });
     const from = await s.customer('Merge From'), to = await s.customer('Merge To');
     await s.sell([[p, 2]], { method: 'due', customerId: from, paid: 0 });
-    assert.deepEqual([s.customerRow(from).due, s.customerRow(from).points], [200, 2]);
+    { const r = await s.customerRow(from); assert.deepEqual([r.due, r.points], [200, 2]); }
     await s.expect(400, 'POST', '/api/customers/merge', { token: t.manager, body: { fromId: from, toId: from } });
     const m = await s.post('/api/customers/merge', { fromId: from, toId: to }, t.manager);
     assert.deepEqual([m.dueMoved, m.pointsMoved], [200, 2]);
-    assert.deepEqual([s.customerRow(to).due, s.customerRow(to).points], [200, 2]);
-    assert.equal(s.customerRow(from).active, 0);
+    { const r = await s.customerRow(to); assert.deepEqual([r.due, r.points], [200, 2]); }
+    assert.equal((await s.customerRow(from)).active, 0);
     assert.ok(!(await s.get('/api/customers', t.admin)).some(c => c.id === from));
     const det = await s.get(`/api/customers/${to}/detail`, t.manager);
     assert.equal(det.customer.id, to);

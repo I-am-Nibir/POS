@@ -15,6 +15,7 @@ import Exchange from './Exchange.jsx';
 import Subscription, { subText } from './Subscription.jsx';
 import { saveSub } from './offline.js';
 import { ProductsPro, Promos, Labels, Reports, Users, CameraScan } from './Extra2.jsx';
+import DueHub from './Due.jsx';
 import { AuditLog, CustomerDetail, PurchaseOrders, SupplierLedger, StocktakeScreen, P1Reports } from './P1Screens.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 const S = {
@@ -94,9 +95,9 @@ export default function App() {
   const [fontSize, setFontSize] = useState(() => localStorage.getItem('fontSize') === 'large' ? 'large' : 'normal');
   const [custDetailId, setCustDetailId] = useState(null);
   useEffect(() => onLangChange(() => setLangVersion(v => v + 1)), []);
-  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','loyalty'].includes(tab), stock: ['po','ledger','stocktake'].includes(tab), reports: ['rep2','p1rep'].includes(tab), admin: ['audit','receipt','vat','rounding','users'].includes(tab) }));
+  const [expanded, setExpanded] = useState(() => ({ finance: ['accounts','exchange'].includes(tab), customers: ['cust','due','loyalty'].includes(tab), stock: ['po','ledger','stocktake'].includes(tab), reports: ['rep2','p1rep'].includes(tab), admin: ['audit','receipt','vat','rounding','users'].includes(tab) }));
   // v15.3: navigating to a child tab from anywhere (e.g. Dash shortcuts) opens its parent group
-  const GROUP_TABS = { customers:['cust','loyalty'], stock:['po','ledger','stocktake'], finance:['accounts','exchange'], reports:['rep2','p1rep'], admin:['audit','receipt','vat','rounding','users'] };
+  const GROUP_TABS = { customers:['cust','due','loyalty'], stock:['po','ledger','stocktake'], finance:['accounts','exchange'], reports:['rep2','p1rep'], admin:['audit','receipt','vat','rounding','users'] };
   useEffect(() => { const g = Object.keys(GROUP_TABS).find(k => GROUP_TABS[k].includes(tab)); if (g) setExpanded(x => x[g] ? x : ({ ...x, [g]: true })); }, [tab]);
   const [sub, setSub] = useState(null);
   const gotSub = s => { saveSub(s); setSub(s); };
@@ -117,10 +118,10 @@ export default function App() {
     { id:'dash', label:__("ড্যাশবোর্ড"), icon:LayoutDashboard, show:mgr },
     { id:'pos', label:__("বিক্রি"), icon:ShoppingCart, show:true },
     { id:'products', label:__("পণ্য"), icon:Package, show:mgr },
-    { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:__("কাস্টমার তালিকা"),icon:UserRound,show:true},{id:'loyalty',label:__("রিওয়ার্ড পয়েন্ট"),icon:Trophy,show:user.role==='admin'}] },
+    { id:'customers', label:__("কাস্টমার"), icon:UsersIcon, show:true, children:[{id:'cust',label:__("কাস্টমার তালিকা"),icon:UserRound,show:true},{id:'due',label:__("বাকি খাতা"),icon:Wallet,show:mgr},{id:'loyalty',label:__("রিওয়ার্ড পয়েন্ট"),icon:Trophy,show:user.role==='admin'}] },
     { id:'stock', label:__("স্টক/সাপ্লায়ার"), icon:Boxes, show:mgr, children:[{id:'po',label:__("পারচেজ অর্ডার"),icon:ClipboardList,show:mgr},{id:'ledger',label:__("সাপ্লায়ার লেজার"),icon:BookOpen,show:mgr},{id:'stocktake',label:__("স্টকটেক"),icon:ClipboardCheck,show:mgr}] },
     { id:'reports', label:__("রিপোর্ট"), icon:BarChart3, show:mgr, children:[{id:'rep2',label:__("সাধারণ রিপোর্ট"),icon:BarChart3,show:mgr},{id:'p1rep',label:__("উন্নত রিপোর্ট"),icon:PieChart,show:mgr}] },
-    { id:'finance', label:__("হিসাব"), icon:Wallet, show:mgr, children:[{id:'accounts',label:__("লাভ ও খরচ"),icon:CreditCard,show:mgr},{id:'exchange',label:__("পণ্য বদল"),icon:ArrowLeftRight,show:mgr}] },
+    { id:'finance', label:__("হিসাব"), icon:Wallet, show:mgr, children:[{id:'accounts',label:__("দৈনিক হিসাব (বিক্রি-লাভ-খরচ)"),icon:CreditCard,show:mgr},{id:'exchange',label:__("পণ্য বদল"),icon:ArrowLeftRight,show:mgr}] },
     { id:'promo', label:__("কুপন/গিফট"), icon:Tag, show:mgr },
     { id:'labels', label:__("লেবেল"), icon:Printer, show:mgr },
     { id:'admin', label:__("অ্যাডমিন প্যানেল"), icon:Settings, show:user.role==='admin', children:[{id:'audit',label:__("অডিট লগ"),icon:FileText,show:user.role==='admin'},{id:'receipt',label:__("রসিদের সেটিং"),icon:Printer,show:user.role==='admin'},{id:'vat',label:__("ভ্যাট"),icon:Percent,show:user.role==='admin'},{id:'rounding',label:__("রাউন্ডিং"),icon:Coins,show:user.role==='admin'},{id:'users',label:__("ইউজার"),icon:ShieldCheck,show:user.role==='admin'}] },
@@ -147,7 +148,7 @@ export default function App() {
         setUser(null);
       }}><LogOut size={18} /><span>{__("লগআউট")}</span></button></aside>
   <main className={'main' + (dark ? ' dark' : '')}><ErrorBoundary>{warn && <div role="status" className={'subbar' + (sub.expired ? ' bad' : '')}><span>{subText(sub)}</span>{user.role === 'admin' && <button type="button" onClick={() => setTab('sub')}>{__("বিস্তারিত")}</button>}</div>}{tab === 'pos' ? <SellPOS dark={dark} onToggleTheme={() => { localStorage.setItem('dashTheme', dark ? 'light' : 'dark'); setDark(!dark); }} /> : <><h2 className="ptitle">{label}</h2><div className="page">
-   {tab === 'dash' && <Dash onNavigate={setTab} />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'vat' && <VatSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && (custDetailId ? <CustomerDetail customerId={custDetailId} onBack={() => setCustDetailId(null)} onOpenCustomers={() => setCustDetailId(null)} /> : <Customers onDetail={setCustDetailId} />)}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'rounding' && <RoundingSettings />}{tab === 'audit' && <AuditLog />}{tab === 'po' && <PurchaseOrders />}{tab === 'ledger' && <SupplierLedger />}{tab === 'stocktake' && <StocktakeScreen />}{tab === 'p1rep' && <P1Reports />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</ErrorBoundary></main></div>;
+   {tab === 'dash' && <Dash onNavigate={setTab} />}{tab === 'products' && <ProductsPro />}{tab === 'promo' && <Promos />}{tab === 'labels' && <Labels />}{tab === 'rep2' && <Reports />}{tab === 'users' && <Users />}{tab === 'receipt' && <ReceiptSettings />}{tab === 'vat' && <VatSettings />}{tab === 'loyalty' && <LoyaltySettings />}{tab === 'cust' && (custDetailId ? <CustomerDetail customerId={custDetailId} onBack={() => setCustDetailId(null)} onOpenCustomers={() => setCustDetailId(null)} /> : <Customers onDetail={setCustDetailId} />)}{tab === 'due' && <DueHub onDetail={id => { setCustDetailId(id); setTab('cust'); }} />}{tab === 'stock' && <Stock />}{tab === 'accounts' && <Finance />}{tab === 'exchange' && <Exchange />}{tab === 'rounding' && <RoundingSettings />}{tab === 'audit' && <AuditLog />}{tab === 'po' && <PurchaseOrders />}{tab === 'ledger' && <SupplierLedger />}{tab === 'stocktake' && <StocktakeScreen />}{tab === 'p1rep' && <P1Reports />}{tab === 'sub' && <Subscription onChange={gotSub} />}</div></>}</ErrorBoundary></main></div>;
 }
 const lastShop = () => { try { return localStorage.getItem('lastShop') || ''; } catch { return ''; } };
 function LangSwitch({
