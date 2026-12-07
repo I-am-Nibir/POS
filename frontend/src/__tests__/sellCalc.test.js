@@ -1,7 +1,7 @@
 // Unit tests for Sell maths (sellCalc.js) + the shared rounding / VAT rules.
 // Run: npm test   (vitest, node environment — no DOM needed for these pure fns)
 import { describe, it, expect } from 'vitest';
-import { r2, calcTotals, discountCap, changeFor, clampQty } from '../sellCalc.js';
+import { r2, calcTotals, discountCap, changeFor, clampQty, shouldDropStaleSale } from '../sellCalc.js';
 import { roundingFor } from '../rounding.js';
 import { vatRate } from '../vat.js';
 
@@ -120,6 +120,24 @@ describe('calcTotals (rounding / VAT edges, Phase 4)', () => {
   it('clampQty treats non-numbers as 0', () => {
     expect(clampQty('abc', 10)).toBe(0);
     expect(clampQty(undefined, 10)).toBe(0);
+  });
+});
+
+describe('shouldDropStaleSale (v15.4 Bug 2)', () => {
+  const success = { t: 'Sale completed INV-1', change: 400, due: 0 };
+  it('drops only a payment-success msg when the cart is empty', () => {
+    expect(shouldDropStaleSale({}, success)).toBe(true);
+  });
+  it('never drops an error msg', () => {
+    expect(shouldDropStaleSale({}, { t: 'Out of stock', err: 1 })).toBe(false);
+    expect(shouldDropStaleSale({}, { t: 'Out of stock', err: 1, change: 0 })).toBe(false);
+  });
+  it('never drops a msg without change/due (e.g. hold / sync notices)', () => {
+    expect(shouldDropStaleSale({}, { t: 'Bill held' })).toBe(false);
+    expect(shouldDropStaleSale({}, null)).toBe(false);
+  });
+  it('never drops anything while the cart still has items', () => {
+    expect(shouldDropStaleSale({ 1: 2 }, success)).toBe(false);
   });
 });
 

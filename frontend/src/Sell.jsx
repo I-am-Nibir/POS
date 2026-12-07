@@ -1,15 +1,16 @@
-import {__} from './i18n.js';
+import {__, time, onLangChange} from './i18n.js';
 import { normalizePhone } from './phone.js';
 import { ConfirmModal, PromptModal, Modal } from './Modal.jsx';
 import { HelpCircle } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
-import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder } from 'lucide-react';
+import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder, Printer, RefreshCw, Barcode } from 'lucide-react';
 import { api, receipt } from './App.jsx';
 import { CameraScan } from './Extra2.jsx';
 import { isNet, qget, qadd, syncQueue, cacheGet, cacheSet, subExpired } from './offline.js';
 import { shopKey } from './store.js';
 import { roundingFor, roundingDefaults } from './rounding.js';
 import { vatRate, vatDefaults } from './vat.js';
+import { shouldDropStaleSale } from './sellCalc.js';
 const r2 = n => Math.round(n * 100) / 100,
   tk = n => __("৳") + Number(n || 0).toLocaleString('en-IN');
 const signed = n => (n > 0 ? '+' : '−') + __('৳') + Math.abs(n).toFixed(2);
@@ -23,14 +24,16 @@ const beep = ok => {
     o.stop(c.currentTime + (ok ? .07 : .3));
   } catch {}
 };
-const M = {
-  cash: __("ক্যাশ"),
-  card: __("কার্ড"),
-  bkash: __("বিকাশ"),
-  nagad: __("নগদ"),
-  due: __("বাকি")
-};
 export default function Sell({ dark, onToggleTheme }) {
+  // Payment-method labels must be translated at render (not module level):
+  // the map was frozen at import, so switching language left these in Bangla.
+  const M = {
+    cash: __("ক্যাশ"),
+    card: __("কার্ড"),
+    bkash: __("বিকাশ"),
+    nagad: __("নগদ"),
+    due: __("বাকি")
+  };
   const user = JSON.parse(sessionStorage.getItem('u') || '{}');
   const isCashier = user.role === 'cashier';
   const [items, setItems] = useState([]),
@@ -50,6 +53,9 @@ export default function Sell({ dark, onToggleTheme }) {
     api('/vat-settings').then(({ enabled, rate, exempt }) => keep('vat', setVatRule)({ enabled, rate, exempt })).catch(() => {});
   };
   useEffect(() => { loadRules(); }, []);
+  // Toasts are rendered in the language active when they were set; drop them
+  // on a language switch instead of showing a stale-language message.
+  useEffect(() => onLangChange(() => setMsg(null)), []);
   const [disc, setDisc] = useState(0),
     [discMode, setDiscMode] = useState('amt'),
     [discIn, setDiscIn] = useState(''),
@@ -178,7 +184,14 @@ export default function Sell({ dark, onToggleTheme }) {
   // customer picked while the cart is still empty. finish()/hold()/void()/
   // recall() all call clear(), which deliberately keeps `last`, so the
   // just-completed sale stays reprintable until the next sale starts.
-  const dropStaleReceipt = () => { if (!Object.keys(cart).length) setLast(null); };
+  // v15.4: also drop ONLY the payment-success banner (msg with change/due);
+  // error messages and other notices are kept.
+  const dropStaleReceipt = () => {
+    if (!Object.keys(cart).length) {
+      setLast(null);
+      setMsg(m => (shouldDropStaleSale(cart, m) ? null : m));
+    }
+  };
   // Reprint the last completed sale; a blocked popup is no longer silent.
   const printLast = () => {
     if (!last) return false;
@@ -259,8 +272,10 @@ export default function Sell({ dark, onToggleTheme }) {
   const hold = () => {
     if (!lines.length) return;
     const h = [...held, {
-      cart, cust, redeemPoints, t: Date.now(), n: lines.length, total, disc, applied, cd, code, gcode, gApplied, gift, creditCode, creditApplied, creditBalance, voucherCode, voucherApplied, voucherBalance, tender, method,
-      customerName: cs.find(c => String(c.id) === String(cust))?.name || __('খুচরা ক্রেতা')
+      cart, cust, redeemPoints, t: Date.now(), n: lines.length, total, disc, applied, cd, code, gcode, gApplied, gift, creditCode, creditApplied, creditBalance, voucherCode, voucherApplied, voucherBalance, tender, method
+      // No customerName stored: it was translated at hold time and went stale
+      // on language switch. The name is re-resolved at render from `cust`
+      // (live customer data, never translated), with a walk-in fallback.
     }];
     localStorage.setItem(shopKey('held'), JSON.stringify(h));
     setHeld(h);
@@ -511,19 +526,19 @@ export default function Sell({ dark, onToggleTheme }) {
    <div className="tabs"><div className="tab">{__("কার্ট")}{lines.length > 0 && <span className="badge">{lines.length}</span>}</div><span style={{
           flex: 1
         }} />
-    <span className={'net ' + (net ? 'on' : 'off')}>{net ? __("● অনলাইন") : __("● অফলাইন")}</span>{pend > 0 && <button className="tb" onClick={sync}>{__("⟳ সিঙ্ক (")}{pend})</button>}</div>
+    <span className={'net ' + (net ? 'on' : 'off')}>{net ? __("অনলাইন") : __("অফলাইন")}</span>{pend > 0 && <button className="tb" onClick={sync}><RefreshCw size={14} /> {__("সিঙ্ক (")}{pend})</button>}</div>
    <div className="cartbox">
     <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { dropStaleReceipt(); setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
-     <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>＋</button>{last && <button onClick={printLast}>{__("🖨 রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
+     <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>+</button>{last && <button onClick={printLast}><Printer size={16} /> {__("রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
     {loyaltyCfg.enabled && <div className="loyalty"><b>{__('রিওয়ার্ড পয়েন্ট')}</b>{cust ? <><span>{__('আছে')}: <b>{currentPoints}</b></span><label>{__('ভাঙাবেন')} <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>{redeemPoints>0 && <><span>= {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)}>{__('মুছুন')}</button></>}<small>{__('এক বিলে {0} থেকে {1} পয়েন্ট', [loyaltyCfg.minRedeemPoints, loyaltyCfg.maxRedeemPoints])}</small><small className="earn">{__('এই বিলে জমবে: {0}', [estimatedEarnedPoints])}</small></> : <small>{__('পয়েন্ট ব্যবহার করতে কাস্টমার বাছুন')}</small>}</div>}
     {msg && <div className={'msg' + (msg.err ? ' err' : '')} onClick={() => setMsg(null)}>{msg.t}{msg.undo && <button onClick={e => { e.stopPropagation(); undoVoid(msg.undo); }}>{__('ফিরিয়ে আনুন')}</button>}{msg.change != null && <div className="chg">{__("ফেরত দিন: ")}{tk(msg.change)}{msg.due > 0 && __(" · বাকি {0}", [tk(msg.due)])}</div>}{last && !msg.err && msg.change != null && <button onClick={e => {
             e.stopPropagation();
             printLast();
-          }}>{__("🖨 রসিদ প্রিন্ট")}</button>}</div>}
+          }}><Printer size={16} /> {__("রসিদ প্রিন্ট")}</button>}</div>}
     <div className="th"><div>{__("পণ্য")}</div><div>{__("পরিমাণ")}</div><div>{__("মোট")}</div></div>
     <div className="rows">{!lines.length && <p className="empty">{__("কার্ট খালি — পণ্য স্ক্যান করুন বা ট্যাপ করুন")}</p>}
      {lines.map(l => <div key={l.p.id} className="row"><div><b>{l.p.name}</b> <small>{l.p.size} {l.p.color}{vatRule.enabled && <> · {vatRate(vatRule, l.p.id) ? `${__('ভ্যাট')} ${vatRate(vatRule, l.p.id)}%` : __('ভ্যাট নেই')}</>}</small><div className="lnk"><a className="rm" onClick={() => setQty(l.p, 0)}>{__("মুছুন")}</a><span>{tk(l.p.price)}</span></div></div>
-      <div className="qty"><button onClick={() => setQty(l.p, l.qty - 1)}>−</button><input aria-label={__('পরিমাণ')} type="number" min="1" max={l.p.stock} value={qtyDraft[l.p.id] ?? l.qty} onChange={e => setQtyDraft(d => ({...d,[l.p.id]:e.target.value}))} onBlur={() => { if (qtyDraft[l.p.id] !== undefined) { setQty(l.p, Number(qtyDraft[l.p.id]) || l.qty); setQtyDraft(d => { const n={...d}; delete n[l.p.id]; return n; }); } }} /><button onClick={() => setQty(l.p, l.qty + 1)}>＋</button></div><div className="tot">{tk(l.p.price * l.qty)}</div></div>)}</div>
+      <div className="qty"><button onClick={() => setQty(l.p, l.qty - 1)}>−</button><input aria-label={__('পরিমাণ')} type="number" min="1" max={l.p.stock} value={qtyDraft[l.p.id] ?? l.qty} onChange={e => setQtyDraft(d => ({...d,[l.p.id]:e.target.value}))} onBlur={() => { if (qtyDraft[l.p.id] !== undefined) { setQty(l.p, Number(qtyDraft[l.p.id]) || l.qty); setQtyDraft(d => { const n={...d}; delete n[l.p.id]; return n; }); } }} /><button onClick={() => setQty(l.p, l.qty + 1)}>+</button></div><div className="tot">{tk(l.p.price * l.qty)}</div></div>)}</div>
     <table className="sumt"><tbody>
      <tr><td>{__("কাস্টমার: ")}<b>{cname}</b></td><td>{__("সাব-টোটাল")}</td><td className="r">{tk(sub)}</td></tr>
      <tr><td>{__("কুপন: ")}<b>{applied || '—'}</b>{cd > 0 && ` (−${tk(cd)})`}</td><td><a className="dl" onClick={openDiscount}>{__("ডিসকাউন্ট")}</a></td><td className="r">{tk(disc + cd)}</td></tr>
@@ -535,7 +550,7 @@ export default function Sell({ dark, onToggleTheme }) {
    </div>
    <div className="bottom"><button className="b-pay" title="F9" disabled={!lines.length} onClick={() => setPayOpen(true)}><Banknote size={20} /><span>{__("পেমেন্ট করুন")}</span></button><button className="b-hold" title="F4" disabled={!lines.length} onClick={hold}><Pause size={20} /><span>{__("হোল্ড")}</span></button><button className="b-disc" disabled={!lines.length} onClick={openDiscount}><Percent size={20} /><span>{__("ডিসকাউন্ট")}</span></button><button className="b-void" disabled={!lines.length} onClick={voidBill}><Trash2 size={20} /><span>{__("বিল বাতিল")}</span></button></div>
   </section>
-  <section className="gridp"><div className="gtool"><span className="ic"><Search size={16} /></span><span className="ic">▮▯▮</span>
+  <section className="gridp"><div className="gtool"><span className="ic"><Search size={16} /></span><span className="ic"><Barcode size={16} /></span>
     <input ref={sr} className="scan" placeholder={__("বার্কোড স্ক্যান করুন বা নাম/SKU লিখে Enter (F2)")} value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
@@ -597,7 +612,7 @@ export default function Sell({ dark, onToggleTheme }) {
       }} onClick={e => e.stopPropagation()}><div className="dh"><b>{__("হোল্ড করা বিল")}</b><button onClick={() => setShowHeld(false)}><X size={16} /></button></div><div className="pb" style={{
           display: 'grid',
           gap: 6
-        }}>{!held.length && <p>{__("কোনো হোল্ড বিল নেই")}</p>}{held.map((h, i) => <button key={i} className="held-item" onClick={() => recall(i)}><b>{h.customerName || cs.find(c => String(c.id) === String(h.cust))?.name || __("খুচরা ক্রেতা")}</b><span>{new Date(h.t).toLocaleTimeString()} · {h.n || Object.keys(h.cart).length}{__(" আইটেম")} · {tk(h.total || 0)}</span></button>)}</div></div></div>}
+        }}>{!held.length && <p>{__("কোনো হোল্ড বিল নেই")}</p>}{held.map((h, i) => <button key={i} className="held-item" onClick={() => recall(i)}><b>{cs.find(c => String(c.id) === String(h.cust))?.name || h.customerName || __("খুচরা ক্রেতা")}</b><span>{time(h.t)} · {h.n || Object.keys(h.cart).length}{__(" আইটেম")} · {tk(h.total || 0)}</span></button>)}</div></div></div>}
   <ConfirmModal open={confirmVoid} title={__('বিল বাতিল')} danger confirmLabel={__('বিল বাতিল করুন')}
     message={__('বিল বাতিল করবেন? কার্টের সব আইটেম মুছে যাবে।')}
     onConfirm={doVoidBill} onClose={() => setConfirmVoid(false)} />

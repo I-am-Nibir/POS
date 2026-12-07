@@ -28,8 +28,8 @@ const S = {
   btn = {
     padding: '8px 14px',
     borderRadius: 6,
-    border: '1px solid #0d9488',
-    background: '#0d9488',
+    border: '1px solid #0f766e',
+    background: '#0f766e',
     color: '#fff',
     cursor: 'pointer'
   };
@@ -298,9 +298,7 @@ function Products() {
         ...f,
         [k]: e.target.value
       })} />)}
-  <button style={btn} onClick={save}>{__("যোগ করুন")}</button><span style={{
-        color: 'red'
-      }}>{e}</span></div>
+  <button style={btn} onClick={save}>{__("যোগ করুন")}</button><span className="err-text">{e}</span></div>
   <table width="100%"><thead><tr><th align="left">{__("নাম")}</th><th>SKU</th><th>{__("দাম")}</th><th>{__("স্টক")}</th></tr></thead>
   <tbody>{items.map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}</td><td>{p.price}</td><td>{p.stock}</td></tr>)}</tbody></table></div>;
 }
@@ -315,9 +313,7 @@ function Report() {
     gap: 12
   }}><div style={card}>{__("আজকের অর্ডার: ")}<b>{r.summary.orders}</b>{__(" | বিক্রি: ")}<b>{__("৳")}{r.summary.revenue}</b>{__(" | ভ্যাট: ৳")}{r.summary.vat}</div>
   <div style={card}><b>{__("সেরা পণ্য")}</b>{r.top.map(t => <div key={t.name}>{t.name} — {t.qty}</div>)}</div>
-  <div style={card}><b>{__("কম স্টক")}</b>{r.lowStock.map(t => <div key={t.name} style={{
-        color: 'red'
-      }}>{t.name} — {t.stock}</div>)}</div></div>;
+  <div style={card}><b>{__("কম স্টক")}</b>{r.lowStock.map(t => <div key={t.name} className="err-text">{t.name} — {t.stock}</div>)}</div></div>;
 }
 
 export { receipt };

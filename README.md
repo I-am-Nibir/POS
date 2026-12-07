@@ -28,6 +28,29 @@ Receipt header: app-er "Receipt Settings" theke set korun.
 - Receipt Settings-e 58mm/80mm ar auto print bachha jay. Auto print-er jonno site-er pop-up allow korun.
 - Cash drawer lagle printer driver-er cash drawer option check korun (driver onujayi bhinno).
 
+## Fonts (v15.4)
+- App fonts are self-hosted with Fontsource (`@fontsource/inter`,
+  `@fontsource/noto-sans-bengali`, `@fontsource/hind-siliguri`); only the
+  weights the UI uses are bundled (Inter 400/600/700/800/900, Noto Sans
+  Bengali 400/600/700, Hind Siliguri 400/600/700). The files are bundled into
+  `dist/assets` by `npm run build`, so after the first load the app works
+  offline, including Bangla text and ৳ (U+09F3). The service worker caches
+  same-origin requests, so the bundled fonts are cached like the rest of the
+  app shell.
+- SolaimanLipi is NOT bundled (no Fontsource package exists for it). It stays
+  in the font stack as a system fallback, after Hind Siliguri and Noto Sans
+  Bengali: `Inter, "Hind Siliguri", "Noto Sans Bengali", "SolaimanLipi",
+  system-ui, -apple-system, "Segoe UI", "Nirmala UI", sans-serif`.
+- The receipt popup (`window.open`) is a separate document, so it cannot use
+  the bundled fonts directly. It loads Inter + Noto Sans Bengali from Google
+  Fonts when online and falls back to the same system stack offline. Offline
+  receipts therefore print correctly on machines with a Bengali system font,
+  and may show tofu (boxes) for Bangla/৳ on a machine with no Bengali font
+  at all.
+- Emoji are not used in the UI any more (they render as tofu without an emoji
+  font). Icons are lucide-react SVGs; the online/offline dot is CSS; ×
+  (U+00D7) is kept for quantities because it is safe in Inter.
+
 ## Offline mode
 - Internet gele bikri local-e jomা hoy (OFF-xxxx), internet ashle auto sync (idempotent, duplicate hoy na).
 - Offline-e coupon/gift card, notun customer/product kaj kore na. Offline-e tab/browser bondho korben na (login session harabe).

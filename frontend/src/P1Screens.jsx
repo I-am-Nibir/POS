@@ -7,6 +7,7 @@ import { __, tv, when } from './i18n.js';
 import { api, apiPage } from './App.jsx';
 import { dh } from './tz.js';
 import { ConfirmModal, PromptModal, Modal } from './Modal.jsx';
+import { X } from 'lucide-react';
 
 const money = n => '৳' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const PAGE = 50;
@@ -177,7 +178,7 @@ export function PurchaseOrders() {
   };
   const receive = async id => {
     setBusy(true);
-    try { const r = await api(`/purchase-orders/${id}/receive`, { method: 'POST', body: {} }); setMsg({ t: __('রিসিভ হয়েছে — মোট {0}, অবস্থা {1}', [money(r.total), r.status]) }); openDetail(id); load(); }
+    try { const r = await api(`/purchase-orders/${id}/receive`, { method: 'POST', body: {} }); setMsg({ t: __('রিসিভ হয়েছে — মোট {0}, অবস্থা {1}', [money(r.total), tv(r.status)]) }); openDetail(id); load(); }
     catch (e) { setMsg({ t: e.message, bad: true }); }
     setBusy(false);
   };
@@ -195,14 +196,14 @@ export function PurchaseOrders() {
           <select value={it.id} onChange={e => setForm({ ...form, items: form.items.map((v, j) => j === i ? { ...v, id: e.target.value } : v) })}><option value="">{__('পণ্য বাছুন')}</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {money(p.cost || p.price)}</option>)}</select>
           <input className="short" type="number" min="1" placeholder={__('পরিমাণ')} value={it.qty} onChange={e => setForm({ ...form, items: form.items.map((v, j) => j === i ? { ...v, qty: e.target.value } : v) })} />
           <input className="short" type="number" min="0" step="0.01" placeholder={__('কস্ট')} value={it.cost} onChange={e => setForm({ ...form, items: form.items.map((v, j) => j === i ? { ...v, cost: e.target.value } : v) })} />
-          <button onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })}>✕</button>
+          <button onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })}><X size={14} /></button>
         </div>)}
         <button onClick={() => setForm({ ...form, items: [...form.items, { id: '', qty: 1, cost: '' }] })}>{__('+ পণ্য যোগ করুন')}</button>
         <label>{__('নোট')}<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         <label>{__('আসার তারিখ')}<input type="date" value={form.expectedDate} onChange={e => setForm({ ...form, expectedDate: e.target.value })} /></label>
         <button className="primary" disabled={busy} onClick={create}>{busy ? '...' : __('অর্ডার তৈরি')}</button>
       </div>}
-      {!rows.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr><th>PO</th><th>{__('সাপ্লায়ার')}</th><th>{__('অবস্থা')}</th><th>{__('মোট')}</th><th>{__('তারিখ')}</th><th /></tr></thead><tbody>
+      {!rows.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr><th>{__('PO')}</th><th>{__('সাপ্লায়ার')}</th><th>{__('অবস্থা')}</th><th>{__('মোট')}</th><th>{__('তারিখ')}</th><th /></tr></thead><tbody>
         {rows.map(r => <tr key={r.id}><td><b>{r.po_number}</b></td><td>{r.supplier_name || '—'}</td><td>{tv(r.status)}</td><td>{money(r.total)}</td><td>{when(r.created_at)}</td><td><button onClick={() => openDetail(r.id)}>{__('বিস্তারিত')}</button></td></tr>)}
       </tbody></table></div>}
       <Pager offset={offset} total={total} onPage={o => { setOffset(o); load(o); }} />
@@ -319,14 +320,14 @@ export function StocktakeScreen() {
     <Status msg={msg} />
     <div className="card"><h3>{__('স্টকটেক')}</h3>
       <button className="primary" onClick={create}>{__('নতুন স্টকটেক শুরু')}</button>
-      {!rows.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr><th>ID</th><th>{__('অবস্থা')}</th><th>{__('আইটেম')}</th><th>{__('শুরু করেছেন')}</th><th>{__('তারিখ')}</th><th /></tr></thead><tbody>
+      {!rows.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr><th>{__('ID')}</th><th>{__('অবস্থা')}</th><th>{__('আইটেম')}</th><th>{__('শুরু করেছেন')}</th><th>{__('তারিখ')}</th><th /></tr></thead><tbody>
         {rows.map(r => <tr key={r.id}><td>#{r.id}</td><td>{tv(r.status)}</td><td>{r.items}</td><td>{r.started_by_name || '—'}</td><td>{when(r.created_at)}</td><td><button onClick={() => open(r.id)}>{__('খুলুন')}</button></td></tr>)}
       </tbody></table></div>}
       <Pager offset={offset} total={total} onPage={o => { setOffset(o); load(o); }} />
     </div>
     {detail && <div className="card"><h3>{__('স্টকটেক')} #{detail.id} · {tv(detail.status)}</h3>
       <p className="mut">{__('প্রতিটি পণ্যের গোনা সংখ্যা লিখে সেভ করুন। সম্পূর্ণ করলে স্টক সমন্বয় হবে।')}</p>
-      <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>SKU</th><th>{__('সিস্টেম')}</th><th>{__('গোনা')}</th><th /></tr></thead><tbody>
+      <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('SKU')}</th><th>{__('সিস্টেম')}</th><th>{__('গোনা')}</th><th /></tr></thead><tbody>
         {(detail.items || []).map(it => <tr key={it.product_id}><td>{it.product_name}</td><td>{it.sku}</td><td>{it.system_qty}</td>
           <td><input className="short" type="number" min="0" disabled={detail.status !== 'open'} value={counts[it.product_id] ?? ''} onChange={e => setCounts({ ...counts, [it.product_id]: e.target.value })} /></td>
           <td>{detail.status === 'open' && <button onClick={() => count(it.product_id)}>{__('সেভ')}</button>}</td></tr>)}
@@ -393,12 +394,12 @@ export function P1Reports() {
       {data && tab === 'expiring' && <div>
         <p>{__('আগামী {0} দিনে মেয়াদ শেষ হবে', [data.days])} · {__('আজ')}: {data.today}</p>
         {!data.products?.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('স্টক')}</th><th>{__('ব্যাচ')}</th><th>{__('মেয়াদ')}</th><th>{__('বাকি দিন')}</th></tr></thead><tbody>
-          {data.products.map(p => <tr key={p.id} style={p.daysLeft < 0 ? { color: '#b91c1c', fontWeight: 600 } : undefined}><td>{p.name}</td><td>{p.stock}</td><td>{p.batch_no || '—'}</td><td>{p.expiry_date}</td><td>{p.daysLeft}</td></tr>)}
+          {data.products.map(p => <tr key={p.id} style={p.daysLeft < 0 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}><td>{p.name}</td><td>{p.stock}</td><td>{p.batch_no || '—'}</td><td>{p.expiry_date}</td><td>{p.daysLeft}</td></tr>)}
         </tbody></table></div>}
       </div>}
       {data && tab === 'valuation' && <div>
         <p>{__('মোট স্টক মূল্য')}: <b>{money(data.total)}</b></p>
-        <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>SKU</th><th>{__('স্টক')}</th><th className="num">{__('কস্ট')}</th><th className="num">{__('মূল্য')}</th><th>{__('ব্যাচ')}</th><th>{__('মেয়াদ')}</th></tr></thead><tbody>
+        <div className="scroll"><table><thead><tr><th>{__('পণ্য')}</th><th>{__('SKU')}</th><th>{__('স্টক')}</th><th className="num">{__('কস্ট')}</th><th className="num">{__('মূল্য')}</th><th>{__('ব্যাচ')}</th><th>{__('মেয়াদ')}</th></tr></thead><tbody>
           {(data.products || []).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}</td><td>{p.stock}</td><td className="num">{money(p.cost)}</td><td className="num">{money(p.value)}</td><td>{p.batch_no || '—'}</td><td>{p.expiry_date || '—'}</td></tr>)}
         </tbody></table></div>
       </div>}

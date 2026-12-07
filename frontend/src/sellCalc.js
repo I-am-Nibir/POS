@@ -30,3 +30,11 @@ export function discountCap(sub, isCashier) { return isCashier ? r2(sub * 0.10) 
 export function changeFor(given, due) { return Math.max(0, r2(Number(given || 0) - due)); }
 
 export function clampQty(n, stock) { return Math.max(0, Math.min(Math.floor(Number(n) || 0), stock)); }
+
+/** True when a stale completed-sale banner may be dropped: the cart is empty
+ * (a genuinely new sale is starting) and msg is a payment-success message —
+ * not an error, and carrying change/due (msg.change != null). Error messages
+ * and other notices are never dropped by this predicate. */
+export function shouldDropStaleSale(cart, msg) {
+  return !Object.keys(cart || {}).length && !!msg && !msg.err && msg.change != null;
+}

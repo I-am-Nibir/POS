@@ -5,6 +5,7 @@ import { printExchangeReceipt } from './receipt.js';
 import { __, tv, when } from './i18n.js';
 import { roundingFor, roundingDefaults } from './rounding.js';
 import { vatRate, vatDefaults } from './vat.js';
+import { Printer } from 'lucide-react';
 const money = n => '৳' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round(n * 100) / 100;
 
@@ -13,7 +14,9 @@ export default function Exchange() {
   const [cfg, setCfg] = useState(null), [creditCfg, setCreditCfg] = useState({ expiryDays: 365 }), [rule, setRule] = useState(roundingDefaults), [vatRule, setVatRule] = useState(vatDefaults),
     [invoice, setInvoice] = useState(''), [data, setData] = useState(null), [qty, setQty] = useState({}), [condition, setCondition] = useState({}),
     [reps, setReps] = useState([]), [products, setProducts] = useState([]), [history, setHistory] = useState([]), [busy, setBusy] = useState(false),
-    [msg, setMsg] = useState(null), [extra, setExtra] = useState('');
+    [msg, setMsg] = useState(null), [extra, setExtra] = useState(''),
+    [printingId, setPrintingId] = useState(null),
+    [receiptCfg, setReceiptCfg] = useState({ paper: '80', printMode: 'manual' });
   const fail = e => setMsg({ t: e.message, bad: true });
   const printReceipt = async id => {
     setPrintingId(id);
@@ -116,7 +119,7 @@ export default function Exchange() {
     </section>
     <section className="card"><h3>{__('এক্সচেঞ্জ-এর তালিকা')}</h3>
       {!history.length ? <p className="mut">{__('তথ্য নেই')}</p> : <div className="scroll"><table><thead><tr>{['এক্সচেঞ্জ নম্বর', 'ইনভয়েস', 'করেছেন', 'ফেরত', 'নতুন পণ্য', 'পার্থক্যের ব্যবস্থা', 'তারিখ'].map(h => <th key={h}>{__(h)}</th>)}<th>{__('রসিদ')}</th></tr></thead><tbody>
-        {history.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name}</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{tv(x.credit_mode)}</td><td>{when(x.created_at)}</td><td><button disabled={printingId === x.id} onClick={() => printReceipt(x.id)}>{printingId === x.id ? '...' : __('🖨 রসিদ')}</button></td></tr>)}
+        {history.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.invoice}</td><td>{x.processed_by_name}</td><td>{money(x.returned_value)}</td><td>{money(x.replacement_value)}</td><td>{tv(x.credit_mode)}</td><td>{when(x.created_at)}</td><td><button disabled={printingId === x.id} onClick={() => printReceipt(x.id)}>{printingId === x.id ? '...' : <><Printer size={14} /> {__('রসিদ')}</>}</button></td></tr>)}
       </tbody></table></div>}
     </section>
     {me.role === 'admin' && <section className="card form-card"><h3>{__('এক্সচেঞ্জ-এর সেটিং')}</h3>

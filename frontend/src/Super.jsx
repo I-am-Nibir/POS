@@ -1,6 +1,6 @@
 // /super: সব দোকানের পরিচালনা। দোকানের login থেকে পুরোপুরি আলাদা token ব্যবহার করে।
 import { useEffect, useState } from 'react';
-import { __, srv, lang, setLang, onLangChange, day } from './i18n.js';
+import { __, srv, lang, setLang, onLangChange, day, rl } from './i18n.js';
 import { Payments, Plans, Expiry } from './SuperBilling.jsx';
 import { ConfirmModal } from './Modal.jsx';
 
@@ -31,7 +31,7 @@ function Login({ onDone }) {
     try { sessionStorage.setItem('st', (await api('/login', { method: 'POST', body: f })).token); onDone(); }
     catch (x) { setError(x.message); }
   };
-  return <div className="auth"><div style={{ position: 'fixed', top: 16, right: 16 }}><Lang /></div><form className="authc" onSubmit={submit}><h3>Super Admin</h3>
+  return <div className="auth"><div style={{ position: 'fixed', top: 16, right: 16 }}><Lang /></div><form className="authc" onSubmit={submit}><h3>{__('Super Admin')}</h3>
     {!enabled && <p>{__('এই server-এ Super Admin চালু করা নেই।')}</p>}
     <input autoFocus placeholder={__('ইউজারনেম')} value={f.username} onChange={e => setF({ ...f, username: e.target.value })} />
     <input type="password" placeholder={__('পাসওয়ার্ড')} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} />
@@ -48,7 +48,7 @@ function ShopUsers({ shop, say }) {
     } catch (e) { say(e.message, true); }
   };
   return <><h4>{shop.name} ({shop.code})</h4><table><thead><tr><th>{__('ইউজারনেম')}</th><th>{__('ভূমিকা')}</th><th>{__('অবস্থা')}</th><th>{__('পাসওয়ার্ড বদলান')}</th></tr></thead><tbody>
-    {users.map(u => <tr key={u.id}><td>{u.username}</td><td>{u.role}</td><td>{u.active ? __('চালু') : __('বন্ধ আছে')}</td>
+    {users.map(u => <tr key={u.id}><td>{u.username}</td><td>{rl(u.role)}</td><td>{u.active ? __('চালু') : __('বন্ধ আছে')}</td>
       <td><input type="password" autoComplete="new-password" placeholder={__('নতুন পাসওয়ার্ড (৮+ অক্ষর)')} value={pass[u.id] || ''} onChange={e => setPass({ ...pass, [u.id]: e.target.value })} />{' '}
         <button disabled={(pass[u.id] || '').length < 8} onClick={() => setConfirmUser(u)}>{__('পাসওয়ার্ড বদলান')}</button></td></tr>)}
   </tbody></table>
@@ -76,12 +76,12 @@ function Panel() {
   };
   const field = (name, label, type = 'text') => <input required type={type} autoComplete={type === 'password' ? 'new-password' : 'off'} placeholder={label} value={f[name]} onChange={e => setF({ ...f, [name]: e.target.value })} />;
   return <div className="main super"><div className="page">
-    <div className="superhead"><h2 className="ptitle">Super Admin</h2><Lang /><button onClick={load}>{__('রিফ্রেশ')}</button><button onClick={() => { sessionStorage.removeItem('st'); location.reload(); }}>{__('লগআউট')}</button></div>
-    {msg && <p role="status" style={{ color: msg.bad ? '#dc2626' : '#0d9488', fontWeight: 600 }}>{msg.text}</p>}
+    <div className="superhead"><h2 className="ptitle">{__('Super Admin')}</h2><Lang /><button onClick={load}>{__('রিফ্রেশ')}</button><button onClick={() => { sessionStorage.removeItem('st'); location.reload(); }}>{__('লগআউট')}</button></div>
+    {msg && <p role="status" style={{ color: msg.bad ? 'var(--bad)' : 'var(--good)', fontWeight: 600 }}>{msg.text}</p>}
     <Payments api={api} say={say} when={when} payments={payments} reload={load} />
     <h3>{__('সব দোকান')} ({shops.length})</h3>
     <div className="scroll"><table><thead><tr>{['দোকানের code', 'দোকানের নাম', 'অবস্থা', 'মেয়াদ', 'ইউজার সংখ্যা', 'পণ্য সংখ্যা', 'বিক্রি সংখ্যা', 'শেষ বিক্রি', 'তৈরি'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
-      {shops.map(s => <tr key={s.id}><td><b>{s.code}</b></td><td>{s.name}</td><td style={{ color: s.active ? '#0d9488' : '#dc2626' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td><td style={{ color: s.expired ? '#dc2626' : undefined }}>{s.expires_at ? day(s.expires_at) : __('আজীবন')}{s.expired ? ' · ' + __('শেষ') : s.trial && s.expires_at ? ' · trial' : ''}</td><td>{s.users}</td><td>{s.products}</td><td>{s.sales}</td><td>{when(s.last_sale)}</td><td>{when(s.created_at)}</td>
+      {shops.map(s => <tr key={s.id}><td><b>{s.code}</b></td><td>{s.name}</td><td style={{ color: s.active ? 'var(--good)' : 'var(--bad)' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td><td style={{ color: s.expired ? 'var(--bad)' : undefined }}>{s.expires_at ? day(s.expires_at) : __('আজীবন')}{s.expired ? ' · ' + __('শেষ') : s.trial && s.expires_at ? ' · ' + __('ট্রায়াল') : ''}</td><td>{s.users}</td><td>{s.products}</td><td>{s.sales}</td><td>{when(s.last_sale)}</td><td>{when(s.created_at)}</td>
         <td className="acts"><button onClick={() => setOpen(open === s.id ? null : s.id)}>{__('user দেখুন')}</button> <button onClick={() => setExpiry(expiry === s.id ? null : s.id)}>{__('মেয়াদ')}</button> <button onClick={() => s.active ? setConfirmShop(s) : toggle(s)}>{s.active ? __('বন্ধ করুন') : __('চালু করুন')}</button></td></tr>)}
     <ConfirmModal open={!!confirmShop} title={__('দোকান বন্ধ করুন')} danger confirmLabel={__('বন্ধ করুন')}
       message={confirmShop ? __('{0} দোকানটি বন্ধ করবেন? ওই দোকানের কেউ ঢুকতে বা বিক্রি করতে পারবে না।', [confirmShop.name]) : ''}

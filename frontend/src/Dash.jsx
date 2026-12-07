@@ -7,13 +7,6 @@ import { dh } from './tz.js';
 import { ConfirmModal } from './Modal.jsx';
 import { ShiftPanel } from './P1Screens.jsx';
 const tk = n => __("৳") + Math.round(Number(n || 0)).toLocaleString('en-IN');
-const MN = {
-  cash: __("ক্যাশ"),
-  card: __("কার্ড"),
-  bkash: __("বিকাশ"),
-  nagad: __("নগদ"),
-  due: __("বাকি")
-};
 // One card's load state: each card loads, errors and renders independently,
 // so one failed API never blanks the whole dashboard.
 function useCard(load) {
@@ -26,7 +19,7 @@ function Skeleton({ label }) {
   return <div className="kpi skeleton" aria-busy="true"><span className="ic" style={{ background: '#94a3b8' }} /><div><small>{label}</small><b>…</b></div></div>;
 }
 function CardError({ label, error, retry }) {
-  return <div className="kpi"><span className="ic" style={{ background: '#dc2626' }}>!</span><div><small>{label}</small><b style={{ fontSize: 14, color: '#dc2626' }}>{error}</b><button onClick={retry}>{__('আবার চেষ্টা করুন')}</button></div></div>;
+  return <div className="kpi"><span className="ic" style={{ background: '#dc2626' }}>!</span><div><small>{label}</small><b className="err-text" style={{ fontSize: 14 }}>{error}</b><button onClick={retry}>{__('আবার চেষ্টা করুন')}</button></div></div>;
 }
 function DemoData() {
   const [st, setSt] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [confirmClear, setConfirmClear] = useState(false);
@@ -39,7 +32,7 @@ function DemoData() {
     catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
-  if (error && !st) return <div className="card"><h4>{__('ডেমো ডেটা')}</h4><p style={{color:'#ef4444'}}>{error}</p></div>;
+  if (error && !st) return <div className="card"><h4>{__('ডেমো ডেটা')}</h4><p className="err-text">{error}</p></div>;
   if (!st) return <div className="card"><h4>{__('ডেমো ডেটা')}</h4><p>{__('লোড হচ্ছে...')}</p></div>;
   return <div className="card demo-card"><h4>{__('ডেমো ডেটা')} · {st.hidden ? __('লুকানো') : __('দেখানো হচ্ছে')}</h4>
     <p className="mut">{__('পরীক্ষার জন্য ৫০টি পণ্য, ১০০ জন কাস্টমার, ৫টি সাপ্লায়ার, বিক্রি ও খরচের নমুনা ডেটা।')}</p>
@@ -48,7 +41,7 @@ function DemoData() {
       {st.seeded && <button disabled={busy} onClick={() => run('/demo/visibility',{method:'PUT',body:{hide:!st.hidden}})}>{st.hidden ? __('ডেমো ডেটা দেখান') : __('ডেমো ডেটা লুকান')}</button>}
       {st.seeded && <button disabled={busy} className="demo-delete" onClick={() => setConfirmClear(true)}>{__('ডেমো ডেটা মুছুন')}</button>}
     </div>
-    {error && <p style={{color:'#ef4444'}}>{error}</p>}
+    {error && <p className="err-text">{error}</p>}
     {st.seeded && <p className="mut demo-counts">{__('পণ্য')}: {st.counts.products} · {__('কাস্টমার')}: {st.counts.customers} · {__('বিক্রি')}: {st.counts.sales} · {__('সাপ্লায়ার')}: {st.counts.suppliers} · {__('খরচ')}: {st.counts.expenses}</p>}
     <ConfirmModal open={confirmClear} title={__('ডেমো ডেটা মুছুন')} danger confirmLabel={__('মুছুন')}
       message={__('সব ডেমো ডেটা মুছে ফেলবেন?')}
@@ -85,6 +78,15 @@ function Onboarding({ onNavigate }) {
   </div>;
 }
 export default function Dash({ onNavigate }) {
+  // Payment-method labels must be translated at render (not module level):
+  // the map was frozen at import, so switching language left these in Bangla.
+  const MN = {
+    cash: __("ক্যাশ"),
+    card: __("কার্ড"),
+    bkash: __("বিকাশ"),
+    nagad: __("নগদ"),
+    due: __("বাকি")
+  };
   const to = dh(0), m0 = to.slice(0, 8) + '01';
   const s14 = useCard(() => api(`/reports/series?group=day&from=${dh(-13)}&to=${to}`));
   const sm = useCard(() => api(`/reports/series?group=day&from=${m0}&to=${to}`));
@@ -119,39 +121,39 @@ export default function Dash({ onNavigate }) {
     })}</div>
     <div className="g2">
       <div className="card"><h4>{__("গত ১৪ দিনের বিক্রি")}</h4>
-        {s14.error ? <p style={{ color: '#dc2626' }}>{s14.error} <button onClick={s14.retry}>{__('আবার চেষ্টা করুন')}</button></p>
+        {s14.error ? <p className="err-text">{s14.error} <button onClick={s14.retry}>{__('আবার চেষ্টা করুন')}</button></p>
         : !s14.data ? <p className="skeleton-bar">{__('লোড হচ্ছে...')}</p>
         : <svg viewBox="0 0 600 190" width="100%" role="img" aria-label={__('গত ১৪ দিনের বিক্রি')}>
           <line x1="40" x2="40" y1="10" y2="150" stroke="currentColor" opacity="0.3" />
           <line x1="40" x2="590" y1="150" y2="150" stroke="currentColor" opacity="0.3" />
-          <text x="36" y="18" fontSize="10" textAnchor="end" fill="currentColor">{tk(mx)}</text>
-          <text x="36" y="82" fontSize="10" textAnchor="end" fill="currentColor">{tk(mx / 2)}</text>
-          <text x="36" y="152" fontSize="10" textAnchor="end" fill="currentColor">0</text>
+          <text x="36" y="18" fontSize="11" textAnchor="end" fill="currentColor">{tk(mx)}</text>
+          <text x="36" y="82" fontSize="11" textAnchor="end" fill="currentColor">{tk(mx / 2)}</text>
+          <text x="36" y="152" fontSize="11" textAnchor="end" fill="currentColor">0</text>
           {days.map((x, i) => {
             const h = x.revenue / mx * 120;
             return <g key={x.period}>
               <rect x={i * 40 + 48} y={150 - h} width="24" height={h || 1} rx="3" fill="#14b8a6"><title>{x.period}: {tk(x.revenue)}</title></rect>
-              {x.revenue > 0 && <text x={i * 40 + 60} y={Math.max(12, 146 - h)} fontSize="9" textAnchor="middle" fill="currentColor">{Math.round(x.revenue)}</text>}
-              <text x={i * 40 + 60} y="166" fontSize="10" textAnchor="middle" fill="currentColor">{x.period.slice(8)}</text>
+              {x.revenue > 0 && <text x={i * 40 + 60} y={Math.max(12, 146 - h)} fontSize="11" textAnchor="middle" fill="currentColor">{Math.round(x.revenue)}</text>}
+              <text x={i * 40 + 60} y="166" fontSize="11" textAnchor="middle" fill="currentColor">{x.period.slice(8)}</text>
             </g>;
           })}
         </svg>}
       </div>
       <div className="card"><h4>{__("আজকের পেমেন্ট পদ্ধতি")}</h4>
-        {det.error ? <p style={{ color: '#dc2626' }}>{det.error} <button onClick={det.retry}>{__('আবার চেষ্টা করুন')}</button></p>
+        {det.error ? <p className="err-text">{det.error} <button onClick={det.retry}>{__('আবার চেষ্টা করুন')}</button></p>
         : !det.data ? <p>{__('লোড হচ্ছে...')}</p>
         : <>{!det.data.byMethod.length && <p className="mut">{__("আজ এখনো বিক্রি নেই")}</p>}{det.data.byMethod.map(m => <div key={m.method} style={{ marginBottom: 10 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{MN[m.method] || m.method} ({m.n})</span><b>{tk(m.total)}</b></div><div className="bar"><i style={{ width: m.total / tm * 100 + '%' }} /></div></div>)}</>}
       </div>
     </div>
     <div className="g3">
       <div className="card"><h4>{__("আজকের সেরা পণ্য")}</h4>
-        {det.error ? <p style={{ color: '#dc2626' }}>{det.error}</p> : !det.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!det.data.top.length && <p className="mut">{__("তথ্য নেই")}</p>}{det.data.top.slice(0, 6).map((t, i) => <div key={i} className="li"><span>{t.name} {t.size} {t.color}</span><b>{t.qty}{__(" পিস")}</b></div>)}</>}
+        {det.error ? <p className="err-text">{det.error}</p> : !det.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!det.data.top.length && <p className="mut">{__("তথ্য নেই")}</p>}{det.data.top.slice(0, 6).map((t, i) => <div key={i} className="li"><span>{t.name} {t.size} {t.color}</span><b>{t.qty}{__(" পিস")}</b></div>)}</>}
       </div>
       <div className="card"><h4>{__("কম স্টক")}</h4>
-        {pr.error ? <p style={{ color: '#dc2626' }}>{pr.error}</p> : !pr.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!low.length && <p className="mut">{__("সব পণ্যের স্টক ঠিক আছে")}</p>}{low.slice(0, 8).map(p => <div key={p.id} className="li"><span>{p.name} {p.size} {p.color}</span><b style={{ color: '#ef4444' }}>{p.stock}</b></div>)}</>}
+        {pr.error ? <p className="err-text">{pr.error}</p> : !pr.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!low.length && <p className="mut">{__("সব পণ্যের স্টক ঠিক আছে")}</p>}{low.slice(0, 8).map(p => <div key={p.id} className="li"><span>{p.name} {p.size} {p.color}</span><b className="err-text">{p.stock}</b></div>)}</>}
       </div>
       <div className="card"><h4>{__("সাম্প্রতিক বিক্রি")}</h4>
-        {sales.error ? <p style={{ color: '#dc2626' }}>{sales.error}</p> : !sales.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!sales.data.length && <p className="mut">{__("তথ্য নেই")}</p>}{sales.data.slice(0, 8).map(s => <div key={s.id} className="li"><span>{s.invoice}<br /><small className="mut">{when(s.created_at)} · {MN[s.method] || s.method}</small></span><b style={{ textDecoration: s.status === 'refunded' ? 'line-through' : 'none' }}>{tk(s.total)}</b></div>)}</>}
+        {sales.error ? <p className="err-text">{sales.error}</p> : !sales.data ? <p>{__('লোড হচ্ছে...')}</p> : <>{!sales.data.length && <p className="mut">{__("তথ্য নেই")}</p>}{sales.data.slice(0, 8).map(s => <div key={s.id} className="li"><span>{s.invoice}<br /><small className="mut">{when(s.created_at)} · {MN[s.method] || s.method}</small></span><b style={{ textDecoration: s.status === 'refunded' ? 'line-through' : 'none' }}>{tk(s.total)}</b></div>)}</>}
       </div>
     </div>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }} className="dash-foot">
