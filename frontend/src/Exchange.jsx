@@ -6,8 +6,31 @@ import { __, tv, when } from './i18n.js';
 import { roundingFor, roundingDefaults } from './rounding.js';
 import { vatRate, vatDefaults } from './vat.js';
 import { Printer } from 'lucide-react';
+import { CameraScan } from './Extra2.jsx';
 const money = n => '৳' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round(n * 100) / 100;
+
+
+// অনেক পণ্য থাকলে dropdown-এ খোঁজা কঠিন: নাম/SKU/বারকোড লিখে বা স্ক্যান করে বাছা যায়।
+// বারকোড স্ক্যানার (কিবোর্ডের মতো) বা ক্যামেরা, দুটোই চলে; ঠিক মিললে Enter-এ সরাসরি বসে যায়।
+export function ProductPicker({ products, value, onPick }) {
+  const [q, setQ] = useState('');
+  const sel = products.find(p => String(p.id) === String(value));
+  const norm = x => String(x || '').trim().toLowerCase();
+  const exact = c => products.find(p => norm(p.barcode) === norm(c) || norm(p.sku) === norm(c));
+  const list = norm(q) ? products.filter(p => [p.name, p.sku, p.barcode, p.size, p.color, p.brand].some(v => norm(v).includes(norm(q)))).slice(0, 8) : [];
+  const pick = p => { onPick(p.id); setQ(''); };
+  const scan = code => { const p = exact(code); if (p) pick(p); else setQ(String(code)); };
+  if (sel) return <span className="picked"><b>{sel.name} {sel.size} {sel.color}</b> <small>· {money(sel.price)} · {__('স্টক')} {sel.stock}</small> <button type="button" onClick={() => onPick('')}>{__('বদলান')}</button></span>;
+  return <span className="picker">
+    <input aria-label={__('পণ্য খুঁজুন')} placeholder={__('নাম, SKU বা বারকোড লিখুন / স্ক্যান করুন')} value={q} autoFocus
+      onChange={e => setQ(e.target.value)}
+      onKeyDown={e => { if (e.key !== 'Enter') return; e.preventDefault(); const p = exact(q) || (list.length === 1 ? list[0] : null); if (p) pick(p); }} />
+    <CameraScan onCode={scan} />
+    {list.length > 0 && <ul className="picklist">{list.map(p => <li key={p.id}><button type="button" disabled={p.stock <= 0} onClick={() => pick(p)}>{p.name} {p.size} {p.color} · {money(p.price)} · {__('স্টক')} {p.stock}</button></li>)}</ul>}
+    {norm(q) && !list.length && <small className="mut">{__('কোনো পণ্য মেলেনি')}</small>}
+  </span>;
+}
 
 export default function Exchange() {
   const me = JSON.parse(sessionStorage.getItem('u') || '{}');
@@ -85,7 +108,7 @@ export default function Exchange() {
   return <div className="stack">
     {status}
     <section className="card"><h3>{__('ইনভয়েস দিয়ে এক্সচেঞ্জ')}</h3>
-      <div className="inline"><input placeholder={__('ইনভয়েস নম্বর লিখুন বা স্ক্যান করুন')} value={invoice} onChange={e => setInvoice(e.target.value)} onKeyDown={e => e.key === 'Enter' && invoice.trim() && find()} /><button className="primary" disabled={!invoice.trim()} onClick={find}>{__('ইনভয়েস খুঁজুন')}</button></div>
+      <div className="inline"><input placeholder={__('ইনভয়েস নম্বর লিখুন বা স্ক্যান করুন')} value={invoice} onChange={e => setInvoice(e.target.value)} onKeyDown={e => e.key === 'Enter' && invoice.trim() && find()} /><CameraScan onCode={c => setInvoice(String(c))} /><button className="primary" disabled={!invoice.trim()} onClick={find}>{__('ইনভয়েস খুঁজুন')}</button></div>
       {data && <>
         <p><b>{sale.invoice}</b> · {when(sale.created_at)} · {money(sale.total)} · {__('{0} দিন আগের', [data.age])}</p>
         {!data.eligible ? <p className="notice bad">{__('এই ইনভয়েস এক্সচেঞ্জ করা যাবে না। মেয়াদ, ইনভয়েস-এর অবস্থা ও সেটিং দেখুন।')}</p> : <>
@@ -97,10 +120,10 @@ export default function Exchange() {
               <td><b className={returnValue(x) > 0 ? 'good' : ''}>{returnValue(x) > 0 ? money(returnValue(x)) : '—'}</b></td></tr>)}
           </tbody></table></div>
           <h4>{__('বদলে যে পণ্য যাচ্ছে')}</h4>
-          {reps.map((x, i) => <div key={i} className="inline">
-            <select aria-label={__('পণ্য')} value={x.productId} onChange={e => setReps(a => a.map((v, j) => j === i ? { ...v, productId: e.target.value } : v))}><option value="">{__('পণ্য বাছুন')}</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} {p.size} {p.color} · {money(p.price)} · {__('স্টক ')}{p.stock}</option>)}</select>
-            <input className="short" aria-label={__('পরিমাণ')} type="number" min="1" value={x.qty} onChange={e => setReps(a => a.map((v, j) => j === i ? { ...v, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : v))} />
-            <b>{money(replacementValue(x))}</b><button onClick={() => setReps(a => a.filter((_, j) => j !== i))}>{__('মুছুন')}</button></div>)}
+          {reps.map((x, i2) => <div key={i2} className="inline">
+            <ProductPicker products={products} value={x.productId} onPick={id => setReps(a => a.map((v, j) => j === i2 ? { ...v, productId: id } : v))} />
+            <input className="short" aria-label={__('পরিমাণ')} type="number" min="1" value={x.qty} onChange={e => setReps(a => a.map((v, j) => j === i2 ? { ...v, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : v))} />
+            <b>{money(replacementValue(x))}</b><button onClick={() => setReps(a => a.filter((_, j) => j !== i2))}>{__('মুছুন')}</button></div>)}
           <button onClick={() => setReps(a => [...a, { productId: '', qty: 1 }])}>{__('+ পণ্য যোগ করুন')}</button>
           <div className="totals">
             <div className="tile"><small>{__('ফেরত পণ্যের মূল্য')}</small><b>{money(returned)}</b></div>

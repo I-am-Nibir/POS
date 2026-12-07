@@ -108,3 +108,24 @@ describe('exchange, store credit, voucher', () => {
     await s.expect(400, 'PUT', '/api/credit/settings', { token: t.admin, body: { expiryDays: 0 } });
   });
 });
+
+describe('exchange-এর পর লাভের রিপোর্ট', () => {
+  let s, t;
+  before(async () => { s = await start(); t = await s.users(); });
+  after(() => s?.stop());
+  test('বদলি পণ্যের আয় ও খরচ ধরা পড়ে, ফেরতের খরচ বাদ যায়', async () => {
+    await s.put('/api/exchange/settings', { enabled: true, days: 5, allowPartial: true, allowFull: true, excludedCategories: [], lowerPriceMode: 'store_credit' }, t.admin);
+    const a = await s.product({ price: 100, cost: 60 }), b = await s.product({ price: 150, cost: 90 });
+    const q = '/api/reports/series?from=2020-01-01&to=2999-01-01';
+    const sale = await s.sell([[a, 3]]);
+    const before = (await s.get(q, t.admin))[0];
+    assert.equal(before.profit, 300 - 180);
+    const r = await s.exchange(sale, a, b, { extraPaid: 50 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const x = (await s.get(q, t.admin))[0];
+    assert.equal(x.revenue, 300 + 150);
+    assert.equal(x.returns, 100);
+    assert.equal(x.cogs, 180 + 90 - 60);
+    assert.equal(x.profit, 450 - 100 - 210);
+  });
+});

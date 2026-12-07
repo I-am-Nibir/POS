@@ -24,10 +24,11 @@ export function Modal({ open, title, onClose, children, wide, dlgClass }) {
 
 // variant: 'warn' gives an amber confirm button + amber top border, so a
 // due-collect confirmation no longer looks like an ordinary green submit.
-export function ConfirmModal({ open, title, message, confirmLabel, danger, variant, busy, onConfirm, onClose }) {
+export function ConfirmModal({ open, title, message, rows, confirmLabel, danger, variant, busy, onConfirm, onClose }) {
   const cls = variant === 'warn' ? 'b-warn' : danger ? 'b-void' : 'b-pay';
   return <Modal open={open} title={title || __('নিশ্চিত করুন')} onClose={onClose} dlgClass={variant === 'warn' ? 'warn' : ''}>
-    <p style={{ margin: '0 0 14px', whiteSpace: 'pre-wrap' }}>{message}</p>
+    {rows ? <dl className="confirm-rows">{rows.map(([k, v, strong], i) => <div key={i} className={strong ? 'strong' : ''}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      : <p style={{ margin: '0 0 14px', whiteSpace: 'pre-wrap' }}>{message}</p>}
     <div className="df" style={{ border: 0, padding: 0 }}>
       <button type="button" onClick={onClose}>{__('বাতিল')}</button>
       <button type="button" className={cls} disabled={busy} onClick={onConfirm}>
