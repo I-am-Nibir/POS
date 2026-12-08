@@ -519,6 +519,15 @@ export default function Sell({ dark, onToggleTheme, onExchange }) {
       setCust(String(r.id));
     } catch (e) { setMsg({ t: e.message, err: 1 }); }
   };
+  // ফোন নম্বর পুরো লিখলে (বা +880 দিয়ে) বা শুধু একজন মিললে কাস্টমার নিজে বসে যায়
+  const digitsOf = v => String(v || '').replace(/\D/g, '').replace(/^880/, '0');
+  useEffect(() => {
+    const d = digitsOf(cq);
+    if (d.length !== 11 || !/^01[3-9]/.test(d)) return;
+    const hit = cs.filter(c => digitsOf(c.phone) === d);
+    if (hit.length === 1) { setCust(String(hit[0].id)); setCq(''); setRedeemPoints(0); }
+  }, [cq, cs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const phoneNoMatch = digitsOf(cq).length === 11 && !cs.some(c => digitsOf(c.phone) === digitsOf(cq));
   const cname = selectedCustomer?.name || __("খুচরা ক্রেতা");
   const customerOptions = cs.filter(c => !cq || `${c.name} ${c.phone || ''}`.toLowerCase().includes(cq.toLowerCase()));
   return <div className={'nx' + (!dark ? ' light' : '')}>
@@ -528,7 +537,7 @@ export default function Sell({ dark, onToggleTheme, onExchange }) {
         }} />
     <span className={'net ' + (net ? 'on' : 'off')}>{net ? __("অনলাইন") : __("অফলাইন")}</span>{pend > 0 && <button className="tb" onClick={sync}><RefreshCw size={14} /> {__("সিঙ্ক (")}{pend})</button>}</div>
    <div className="cartbox">
-    <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} /><select value={cust} onChange={e => { dropStaleReceipt(); setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
+    <div className="toolbox"><input className="customer-search" placeholder={__("নাম/ফোন খুঁজুন")} value={cq} onChange={e => setCq(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && customerOptions.length === 1) { e.preventDefault(); dropStaleReceipt(); setCust(String(customerOptions[0].id)); setCq(''); setRedeemPoints(0); } }} />{phoneNoMatch && <small className="mut">{__('এই নম্বরে কাস্টমার নেই, + দিয়ে যোগ করুন')}</small>}<select value={cust} onChange={e => { dropStaleReceipt(); setCust(e.target.value); setRedeemPoints(0); setCq(''); setCreditApplied(''); setCreditBalance(0); setVoucherApplied(''); setVoucherBalance(0); }}><option value="">{__("খুচরা ক্রেতা")}</option>{customerOptions.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone || ''}{c.due > 0 ? __(" (বাকি {0})", [c.due]) : ''}</option>)}</select>
      <button title={__("নতুন কাস্টমার")} onClick={() => setCustModal(true)}>+</button>{last && <button onClick={printLast}><Printer size={16} /> {__("রসিদ")}</button>}<button onClick={() => setShowHeld(true)}>{__("হোল্ড বিল (")}{held.length})</button></div>
     {loyaltyCfg.enabled && <div className="loyalty"><b>{__('রিওয়ার্ড পয়েন্ট')}</b>{cust ? <><span>{__('আছে')}: <b>{currentPoints}</b></span><label>{__('ভাঙাবেন')} <input type="number" min="0" max={Math.min(currentPoints,loyaltyCfg.maxRedeemPoints)} step="1" value={redeemPoints||''} onChange={e=>setRedeemPoints(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>{redeemPoints>0 && <><span>= {tk(loyaltyDiscount)}</span><button type="button" onClick={()=>setRedeemPoints(0)}>{__('মুছুন')}</button></>}<small>{__('এক বিলে {0} থেকে {1} পয়েন্ট', [loyaltyCfg.minRedeemPoints, loyaltyCfg.maxRedeemPoints])}</small><small className="earn">{__('এই বিলে জমবে: {0}', [estimatedEarnedPoints])}</small></> : <small>{__('পয়েন্ট ব্যবহার করতে কাস্টমার বাছুন')}</small>}</div>}
     {msg && <div className={'msg' + (msg.err ? ' err' : '')} onClick={() => setMsg(null)}>{msg.t}{msg.undo && <button onClick={e => { e.stopPropagation(); undoVoid(msg.undo); }}>{__('ফিরিয়ে আনুন')}</button>}{msg.change != null && <div className="chg">{__("ফেরত দিন: ")}{tk(msg.change)}{msg.due > 0 && __(" · বাকি {0}", [tk(msg.due)])}</div>}{last && !msg.err && msg.change != null && <button onClick={e => {

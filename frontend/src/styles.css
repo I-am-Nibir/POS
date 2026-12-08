@@ -274,3 +274,11 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .shell.super .aside .lsw{display:flex;gap:4px}
 button.danger{background:#dc2626;color:#fff;border:0;padding:8px 14px;border-radius:6px;font-weight:700}
 .page button.danger:not([style]){background:#dc2626;color:#fff;border:0}
+/* v15.5: দুই বা বেশি বাটনের মধ্যে একটা বাছার নিয়ন্ত্রণ; বাছাইটা রঙ ও ✓ চিহ্ন দুইভাবেই বোঝা যায় */
+.page .seg{display:inline-flex;border:2px solid #0f766e;border-radius:8px;overflow:hidden}
+.page .seg button{background:var(--cd,#fff);color:#0f766e;border-radius:0;box-shadow:none;border:0;min-width:84px}
+.page .seg button+button{border-left:2px solid #0f766e}
+.page .seg button[aria-pressed="true"]{background:#0f766e;color:#fff}
+.main.dark .page .seg button:not([aria-pressed="true"]){color:#5eead4}
+.page .seg button[aria-pressed="true"],.page .seg button[aria-pressed="true"]:hover:not(:disabled){background:#0f766e;color:#fff;filter:none}
+.page .seg button:not([aria-pressed="true"]):hover:not(:disabled){background:rgba(15,118,110,.12);filter:none}
