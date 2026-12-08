@@ -129,3 +129,18 @@ describe('exchange-এর পর লাভের রিপোর্ট', () => {
     assert.equal(x.profit, 450 - 100 - 210);
   });
 });
+
+describe('exchange: বাড়তি টাকা ফেরত', () => {
+  let s, t;
+  before(async () => { s = await start(); t = await s.users(); });
+  after(() => s?.stop());
+  test('বেশি টাকা নিলে পার্থক্যের বেশি অংশ change_given-এ যায়, extra_paid শুধু দরকারি অংশ', async () => {
+    await s.put('/api/exchange/settings', { enabled: true, days: 5, allowPartial: true, allowFull: true, excludedCategories: [], lowerPriceMode: 'store_credit' }, t.admin);
+    const a = await s.product({ price: 100, cost: 60 }), b = await s.product({ price: 150, cost: 90 });
+    const sale = await s.sell([[a, 1]]);
+    const r = await s.exchange(sale, a, b, { extraPaid: 100 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.extraPaid, 50);
+    assert.equal(r.body.changeGiven, 50);
+  });
+});
