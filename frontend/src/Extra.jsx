@@ -49,8 +49,8 @@ function Form({
     }}>{label}</button><span className="err-text">{e}</span></div>;
 }
 
-const payLabel={cash:'ক্যাশ',bkash:'বিকাশ',nagad:'নগদ (Nagad)',card:'কার্ড',exchange:'এক্সচেঞ্জে সমন্বয়'};
-function printDueReceipt(p, onPopupBlocked){
+export const payLabel={cash:'ক্যাশ',bkash:'বিকাশ',nagad:'নগদ (Nagad)',card:'কার্ড',exchange:'এক্সচেঞ্জে সমন্বয়'};
+export function printDueReceipt(p, onPopupBlocked){
   const w=window.open('','_blank','width=380,height=600');if(!w){if(onPopupBlocked)onPopupBlocked();return}
   const row=(k,v)=>`<div class="line"><span>${esc(k)}</span><b>${esc(v)}</b></div>`,tk=n=>'৳'+Number(n).toFixed(2);
   api('/receipt-settings').catch(()=>({})).then(saved=>{
@@ -134,7 +134,7 @@ export function Customers({ onDetail }) {
     </div>}
     {popupBlocked&&<div className="msg err" role="alert">{__('রসিদ খুলতে পপ-আপ অনুমতি দিন')} <button onClick={()=>setPopupBlocked(false)}>×</button></div>}
     <ConfirmModal open={!!confirmPay} title={__('বাকি আদায় নিশ্চিত করুন')} confirmLabel={__('জমা নিন')} busy={paying} variant="warn"
-      message={confirmPay?__('কাস্টমার: {0}\nজমা: {1}\nমাধ্যম: {2}\nজমার পর বাকি: {3}',[confirmPay.name,money(confirmPay.amount),__(payLabel[confirmPay.method]||confirmPay.method),money(confirmPay.dueAfter)]):''}
+      rows={confirmPay?[[__('কাস্টমার'),confirmPay.name],[__('জমা'),money(confirmPay.amount),true],[__('মাধ্যম'),__(payLabel[confirmPay.method]||confirmPay.method)],[__('জমার পর বাকি'),money(confirmPay.dueAfter)]]:null}
       onConfirm={collect} onClose={()=>setConfirmPay(null)} />
     <Form label={__('কাস্টমার যোগ')} fields={['name','phone']} onSubmit={async f=>{const s=String(f.phone||'').trim();if(!s)throw new Error(__('ফোন নম্বর দিতে হবে'));const phone=normalizePhone(s);if(!phone)throw new Error(__('সঠিক ফোন নম্বর লিখুন'));await api('/customers',{method:'POST',body:{name:f.name,phone}});load()}} />
     <div style={{overflowX:'auto'}}><table width="100%"><thead><tr><th align="left">{__('নাম')}</th><th>{__('ফোন')}</th><th>{__('বাকি')}</th><th>{__('পয়েন্ট')}</th><th></th></tr></thead><tbody>

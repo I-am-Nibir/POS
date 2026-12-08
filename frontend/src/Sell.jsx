@@ -1,7 +1,7 @@
 import {__, time, onLangChange} from './i18n.js';
 import { normalizePhone } from './phone.js';
 import { ConfirmModal, PromptModal, Modal } from './Modal.jsx';
-import { HelpCircle } from 'lucide-react';
+import { HelpCircle, ArrowLeftRight } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { Search, Moon, Sun, X, Banknote, Pause, Percent, Trash2, Folder, Printer, RefreshCw, Barcode } from 'lucide-react';
 import { api, receipt } from './App.jsx';
@@ -24,7 +24,7 @@ const beep = ok => {
     o.stop(c.currentTime + (ok ? .07 : .3));
   } catch {}
 };
-export default function Sell({ dark, onToggleTheme }) {
+export default function Sell({ dark, onToggleTheme, onExchange }) {
   // Payment-method labels must be translated at render (not module level):
   // the map was frozen at import, so switching language left these in Bangla.
   const M = {
@@ -571,7 +571,7 @@ export default function Sell({ dark, onToggleTheme }) {
             setSel(-1);
           }
         }} />
-    <CameraScan onCode={scan} /><button className="ic" title={__("শর্টকাট সাহায্য (?)")} onClick={() => setHelpOpen(true)}><HelpCircle size={16} /></button><button className="ic" title={__("থিম")} onClick={onToggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button></div>
+    <CameraScan onCode={scan} />{onExchange && JSON.parse(sessionStorage.getItem('u') || '{}').role !== 'cashier' && <button className="ic xchg" title={__("পণ্য বদল (এক্সচেঞ্জ)")} onClick={onExchange}><ArrowLeftRight size={16} /> <span>{__("পণ্য বদল")}</span></button>}<button className="ic" title={__("শর্টকাট সাহায্য (?)")} onClick={() => setHelpOpen(true)}><HelpCircle size={16} /></button><button className="ic" title={__("থিম")} onClick={onToggleTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button></div>
    <div className="crumb"><a onClick={() => setCat('')}>{__("হোম")}</a>{cat && <> › <b>{cat}</b></>}</div>
    <div className="plist"><div className="phead"><div>{__("পণ্যের নাম")}</div><div>{__("SKU/বার্কোড")}</div><div>{__("স্টক")}</div><div>{__("দাম")}</div></div>
     <div className="pbody">{!cat && !q && cats.map(c => <div key={c} className="prow cat" onClick={() => setCat(c)}><div className="pn"><Folder size={16} /><b>{c}</b></div><div /><div /><div /></div>)}
