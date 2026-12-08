@@ -105,8 +105,8 @@ export function Customers({ onDetail }) {
         <button onClick={()=>{setExpandedCustomer(null);setLedgerData(null)}}>{__('বন্ধ')} ×</button>
       </div>
       <div style={{display:'flex',gap:8,margin:'10px 0'}}>
-        <button style={ledgerTab==='credit'?b:{...b,background:'#6b7280',borderColor:'#6b7280'}} onClick={()=>showLedger(customer,'credit')}>{__('ক্রেডিট খতিয়ান')}</button>
-        <button style={ledgerTab==='points'?b:{...b,background:'#6b7280',borderColor:'#6b7280'}} onClick={()=>showLedger(customer,'points')}>{__('পয়েন্ট খতিয়ান')}</button>
+        <div className="seg" role="group"><button aria-pressed={ledgerTab==='credit'} onClick={()=>showLedger(customer,'credit')}>{ledgerTab==='credit'&&'✓ '}{__('ক্রেডিট খতিয়ান')}</button>
+        <button aria-pressed={ledgerTab==='points'} onClick={()=>showLedger(customer,'points')}>{ledgerTab==='points'&&'✓ '}{__('পয়েন্ট খতিয়ান')}</button></div>
       </div>
       {ledgerLoading?<p>{__('লোড হচ্ছে...')}</p>:ledgerError?<p className="err-text">{ledgerError}</p>:ledgerData&&<>
         <p style={{margin:'6px 0 10px'}}><b>{__('বর্তমান ব্যালেন্স')}:</b> {ledgerTab==='credit'?money(ledgerData.balance):`${ledgerData.balance||0} ${__('পয়েন্ট')}`}</p>
@@ -276,14 +276,10 @@ export function Finance() {
       alignItems: 'center',
       flexWrap: 'wrap'
     }}>
-   <button style={g === 'day' ? b : { ...b, background: '#6b7280', borderColor: '#6b7280' }} onClick={() => {
-        setG('day');
-        setFrom(dh(-29));
-      }}>{__("দৈনিক")}</button>
-   <button style={g === 'month' ? b : { ...b, background: '#6b7280', borderColor: '#6b7280' }} onClick={() => {
-        setG('month');
-        setFrom(dh(-364));
-      }}>{__("মাসিক")}</button>
+   <div className="seg" role="group" aria-label={__("হিসাবের ধরন")}>
+    <button aria-pressed={g === 'day'} onClick={() => { setG('day'); setFrom(dh(-29)); }}>{g === 'day' && '✓ '}{__("দৈনিক")}</button>
+    <button aria-pressed={g === 'month'} onClick={() => { setG('month'); setFrom(dh(-364)); }}>{g === 'month' && '✓ '}{__("মাসিক")}</button>
+   </div>
    <input type="date" value={from} onChange={x => setFrom(x.target.value)} />{__(" থেকে ")}<input type="date" value={to} onChange={x => setTo(x.target.value)} /></div>
   <div style={{
       display: 'flex',
@@ -327,11 +323,13 @@ export function Finance() {
           date: x.target.value
         })} />
    <button style={b} onClick={async () => {
+          if (!String(f.title || '').trim()) return setE(__('বিবরণ লিখুন'));
+          if (!(Number(f.amount) > 0)) return setE(__('টাকার পরিমাণ ০-র বেশি দিন'));
           try {
             await api('/expenses', {
               method: 'POST',
               body: {
-                title: f.title,
+                title: String(f.title).trim(),
                 amount: +f.amount,
                 category: f.category,
                 date: f.date || dh(0)

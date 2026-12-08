@@ -84,6 +84,8 @@ export default function Exchange() {
   const mode = cfg?.lowerPriceMode || 'store_credit';
   const dueAdjust = diff < 0 && mode !== 'no_credit' ? Math.min(Number(data?.customerDue || 0), -diff) : 0;
   const credit = diff < 0 && mode !== 'no_credit' ? r2(-diff - dueAdjust) : 0;
+  const received = Number(extra || 0);
+  const changeDue = diff > 0 && received > collect ? r2(received - collect) : 0;
   const hasReturn = data?.lines.some(x => Number(qty[x.sale_item_id] || 0) > 0), hasRep = reps.some(x => x.productId);
 
   const submit = async () => {
@@ -96,6 +98,7 @@ export default function Exchange() {
         extraPaid: Number(extra || 0),
       } });
       const parts = [__('এক্সচেঞ্জ সম্পন্ন: {0}', [r.code]), __('ফেরত {0}, নতুন পণ্য {1}', [money(r.returned), money(r.replacement)])];
+      if (r.changeGiven > 0) parts.push(`${__('কাস্টমারকে ফেরত দিন')}: ${money(r.changeGiven)}`);
       if (r.dueAdjusted > 0) parts.push(`${money(r.dueAdjusted)} ${__('বাকি থেকে কাটা হয়েছে')}`);
       if (r.creditMode !== 'none' && r.creditValue > 0) parts.push(`${tv(r.creditMode)}: ${money(r.creditValue)} ${r.voucherCode || ''}`);
       setMsg({ t: parts.join(' · ') }); setData(null); setInvoice(''); setQty({}); setReps([]); load();
@@ -131,7 +134,8 @@ export default function Exchange() {
           </div>
           {hasReturn && hasRep && (diff > 0 ? <div className="notice warn"><small>{__('ক্রেতাকে আরও দিতে হবে')}</small><div className="big">{money(collect)}</div>
             {roundBy !== 0 && <small>{__('রাউন্ডিং')} {roundBy > 0 ? '+' : '−'}{money(Math.abs(roundBy))}</small>}
-            <div className="inline"><label>{__('আসলে যত নেওয়া হলো')} <input type="number" min="0" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} /></label><button onClick={() => setExtra(String(collect))}>{__('ঠিক টাকা')}</button></div>
+            <div className="inline"><label>{__('কাস্টমার যা দিয়েছেন')} <input type="number" min="0" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} /></label><button onClick={() => setExtra(String(collect))}>{__('ঠিক টাকা')}</button></div>
+            {changeDue > 0 && <div className="notice warn"><b>{__('ফেরত দিন')}: {money(changeDue)}</b></div>}
           </div> : diff < 0 ? <div className="notice good"><small>{mode === 'no_credit' ? __('বাকি থাকা পার্থক্য (অ্যাডমিন সেটিং অনুযায়ী ক্রেডিট নেই)') : tv(mode)}</small><div className="big">{money(mode === 'no_credit' ? -diff : credit)}</div>
             {dueAdjust > 0 && <div>{money(dueAdjust)} {__('আগে কাস্টমারের বাকি থেকে কাটা হবে')}</div>}</div>
             : <div className="notice"><b>{__('দামের কোনো পার্থক্য নেই')}</b></div>)}
