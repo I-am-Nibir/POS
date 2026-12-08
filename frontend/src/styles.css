@@ -268,3 +268,9 @@ header{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 
 .page .df .b-pay{background:var(--pay-bg,#15803d);color:#fff!important;border:0}
 .page .df .b-pay:disabled{background:#6b7280;color:#e5e7eb}
 .page .df .b-void{background:#dc2626;color:#fff!important;border:0}
+.ic.xchg{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 10px;white-space:nowrap}
+.lnk2{cursor:pointer;text-decoration:underline}
+.aside .badge{margin-left:auto;background:#f97316;color:#fff;border-radius:999px;padding:0 7px;font-size:12px;min-width:20px;text-align:center}
+.shell.super .aside .lsw{display:flex;gap:4px}
+button.danger{background:#dc2626;color:#fff;border:0;padding:8px 14px;border-radius:6px;font-weight:700}
+.page button.danger:not([style]){background:#dc2626;color:#fff;border:0}

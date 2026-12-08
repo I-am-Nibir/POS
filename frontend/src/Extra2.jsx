@@ -7,6 +7,7 @@ import { api, apiPage, receipt } from './App.jsx';
 import { ConfirmModal, PromptModal, NoticeModal } from './Modal.jsx';
 import { printExchangeReceipt } from './receipt.js';
 import { dh } from './tz.js';
+import { Camera, Printer, X } from 'lucide-react';
 const box = {
     border: '1px solid var(--bd, #e5e7eb)',
     borderRadius: 10,
@@ -17,8 +18,8 @@ const box = {
   b = {
     padding: '6px 12px',
     borderRadius: 6,
-    border: '1px solid #0d9488',
-    background: '#0d9488',
+    border: '1px solid #0f766e',
+    background: '#0f766e',
     color: '#fff',
     cursor: 'pointer'
   };
@@ -68,13 +69,15 @@ export function CameraScan({
       s && s.getTracks().forEach(t => t.stop());
     };
   }, [on]);
-  return <><button style={b} onClick={() => { setErr(''); setOn(!on); }}>📷</button>{err && <span role="alert" style={{ color: '#b91c1c', fontSize: 12 }}>{err}</span>}{on && <video ref={v} style={{
+  return <><button style={b} onClick={() => { setErr(''); setOn(!on); }}><Camera size={16} /> {__('ক্যামেরা স্ক্যান')}</button>{err && <span role="alert" className="err-text" style={{ fontSize: 12 }}>{err}</span>}{on && <video ref={v} style={{
       width: '100%',
       maxWidth: 300
     }} muted playsInline />}</>;
 }
-const F = [['name', __("নাম")], ['sku', 'SKU'], ['barcode', __("বার্কোড")], ['price', __("বিক্রয় মূল্য")], ['cost', __("কস্ট")], ['stock', __("স্টক")], ['low_stock', __("লো-স্টক লেভেল")], ['size', __("সাইজ")], ['color', __("কালার")], ['category', __("ক্যাটাগরি")], ['brand', __("ব্র্যান্ড")]];
 export function ProductsPro() {
+  // Form labels must be translated at render (not module level): the array
+  // was frozen at import, so switching language left these in Bangla.
+  const F = [['name', __("নাম")], ['sku', 'SKU'], ['barcode', __("বার্কোড")], ['price', __("বিক্রয় মূল্য")], ['cost', __("কস্ট")], ['stock', __("স্টক")], ['low_stock', __("লো-স্টক লেভেল")], ['size', __("সাইজ")], ['color', __("কালার")], ['category', __("ক্যাটাগরি")], ['brand', __("ব্র্যান্ড")]];
   const [l, setL] = useState([]);
   const [q, setQ] = useState('');
   const [f, setF] = useState({});
@@ -125,23 +128,21 @@ export function ProductsPro() {
   <button style={b} onClick={save}>{id ? __("আপডেট") : __("যোগ করুন")}</button> {id && <button onClick={() => {
         setId(null);
         setF({});
-      }}>{__("বাতিল")}</button>} <span style={{
-        color: 'red'
-      }}>{e}</span></div>
+      }}>{__("বাতিল")}</button>} <span className="err-text">{e}</span></div>
   <input placeholder={__("সার্চ...")} value={q} onChange={x => setQ(x.target.value)} style={{
       marginBottom: 8,
       width: '100%'
     }} />
   <div className="scroll"><table width="100%"><thead><tr><th>{__("নাম")}</th><th>{__("SKU/বার্কোড")}</th><th>{__("সাইজ/কালার")}</th><th>{__("দাম")}</th><th>{__("কস্ট")}</th><th>{__("স্টক")}</th><th></th></tr></thead><tbody>
   {l.filter(p => (p.name + p.sku + (p.barcode || '')).toLowerCase().includes(q.toLowerCase())).map(p => <tr key={p.id}><td>{p.name}</td><td>{p.sku}<br /><small>{p.barcode}</small></td><td>{p.size} {p.color}</td><td>{p.price}</td><td>{p.cost}</td><td style={{
-            color: p.stock <= p.low_stock ? 'red' : ''
+            color: p.stock <= p.low_stock ? 'var(--bad)' : ''
           }}>{p.stock}</td>
    <td><button onClick={() => {
               setId(p.id);
               setF(p);
               document.querySelector('.main')?.scrollTo(0, 0);
               window.scrollTo(0, 0);
-            }}>{__("এডিট")}</button> <button onClick={() => setDelProduct(p)}>✕</button></td></tr>)}</tbody></table></div>
+            }}>{__("এডিট")}</button> <button onClick={() => setDelProduct(p)}><X size={14} /></button></td></tr>)}</tbody></table></div>
   <ConfirmModal open={!!delProduct} title={__('পণ্য মুছুন')} danger confirmLabel={__('মুছুন')} message={__('মুছবেন?')}
     onConfirm={async () => { const pid = delProduct.id; setDelProduct(null); await api('/products/' + pid, { method: 'DELETE' }); load(); }} onClose={() => setDelProduct(null)} /></div>;
 }
@@ -209,15 +210,12 @@ export function Promos() {
           } catch (x) {
             setE(x.message);
           }
-        }}>{__("যোগ")}</button><span style={{
-          color: 'red'
-        }}>{e}</span></div>
-  {c.map(x => <div key={x.id} style={{
+        }}>{__("যোগ")}</button><span className="err-text">{e}</span></div>
+  {c.map(x => <div key={x.id} className={x.active ? '' : 'dim'} style={{
         display: 'flex',
         justifyContent: 'space-between',
         borderTop: '1px solid #eee',
-        padding: 4,
-        opacity: x.active ? 1 : .5
+        padding: 4
       }}><span><b>{x.code}</b> — {x.type === 'percent' ? x.value + '%' : tk(x.value)}{__(" · ন্যূনতম ")}{tk(x.min_total)}{__(" · ব্যবহার ")}{x.used}/{x.max_uses || '∞'} {x.expires && __("· মেয়াদ ") + x.expires}</span><button onClick={async () => {
           await api(`/coupons/${x.id}/toggle`, {
             method: 'PUT'
@@ -394,7 +392,7 @@ export function Reports() {
   </div>
   <div style={{overflowX:'auto'}}><table width="100%"><thead><tr>{['ইনভয়েস','তারিখ','ক্যাশিয়ার','মাধ্যম','অবস্থা'].map(h=><th key={h}>{__(h)}</th>)}<th className="num">{__('মোট')}</th><th className="noprint">{__('রসিদ')}</th></tr></thead><tbody>
   {salesLoading ? <tr><td colSpan="7">{__('লোড হচ্ছে...')}</td></tr> : !sales.length ? <tr><td colSpan="7">{__('তথ্য নেই')}</td></tr> :
-  sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td className="num">{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':__('🖨 রসিদ')}</button></td></tr>)}
+  sales.map(s=><tr key={s.id}><td>{s.invoice}</td><td>{when(s.created_at)}</td><td>{s.cashier||'—'}</td><td>{tv(s.method)}</td><td>{tv(s.status)}</td><td className="num">{tk(s.total)}</td><td className="noprint"><button style={b} disabled={printingId===s.id} onClick={()=>reprintSale(s.id)}>{printingId===s.id?'...':<><Printer size={14} /> {__('রসিদ')}</>}</button></td></tr>)}
   </tbody></table></div>
   <div className="inline" style={{ marginTop: 10 }}>
     <button disabled={salesOffset<=0} onClick={()=>{const o=Math.max(0,salesOffset-PAGE);setSalesOffset(o);loadSales(o);}}>{__('আগে')}</button>
@@ -457,12 +455,8 @@ export function Users() {
           } catch (x) {
             setE(x.message);
           }
-        }}>{__("তৈরি")}</button><span role="alert" style={{
-          color: 'red'
-        }}>{e}</span></div></div>
-  <div className="scroll"><table width="100%"><thead><tr><th>{__('ইউজারনেম')}</th><th>{__('ভূমিকা')}</th><th /></tr></thead><tbody>{l.map(u => <tr key={u.id} style={{
-          opacity: u.active ? 1 : .5
-        }}><td>{u.username}{u.id === me && __(" (আপনি)")}</td>
+        }}>{__("তৈরি")}</button><span role="alert" className="err-text">{e}</span></div></div>
+  <div className="scroll"><table width="100%"><thead><tr><th>{__('ইউজারনেম')}</th><th>{__('ভূমিকা')}</th><th /></tr></thead><tbody>{l.map(u => <tr key={u.id} className={u.active ? '' : 'dim'}><td>{u.username}{u.id === me && __(" (আপনি)")}</td>
    <td><select value={u.role} disabled={u.id === me} onChange={x => up(u.id, {
               role: x.target.value
             })}>{ROLES.map(r => <option key={r} value={r}>{rl(r)}</option>)}</select></td>

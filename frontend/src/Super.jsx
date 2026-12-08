@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { __, srv, lang, setLang, onLangChange, day, rl } from './i18n.js';
 import { Payments, Plans, Expiry } from './SuperBilling.jsx';
 import { ConfirmModal } from './Modal.jsx';
+import { LayoutDashboard, Store, PlusCircle, CreditCard, Tags, Wallet, ScrollText, LogOut, RefreshCw, CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
 
 const token = () => sessionStorage.getItem('st');
 async function api(path, { method = 'GET', body } = {}) {
@@ -58,45 +59,120 @@ function ShopUsers({ shop, say }) {
 }
 
 const EMPTY = { shop: '', shopName: '', username: '', password: '' };
+const soon = s => s.expires_at && !s.expired && (new Date(s.expires_at) - Date.now()) / 86400000 <= 7;
+
+// ---- আলাদা পেজ ----
+function Home({ shops, payments, audit, go, openShop }) {
+  const waiting = payments.filter(p => p.status === 'pending');
+  const kp = [[Store, __('মোট দোকান'), shops.length, '#3b82f6'], [CheckCircle2, __('চালু দোকান'), shops.filter(s => s.active && !s.expired).length, '#22c55e'],
+    [Clock, __('ট্রায়ালে'), shops.filter(s => s.trial && !s.expired).length, '#8b5cf6'], [AlertTriangle, __('মেয়াদ শেষ'), shops.filter(s => s.expired).length, '#ef4444'],
+    [Wallet, __('পেমেন্ট অপেক্ষায়'), waiting.length, '#f97316']];
+  const exp = shops.filter(soon);
+  return <div className="stack">
+    <div className="kpis">{kp.map(([I, l, v, c]) => <div key={l} className="kpi"><span className="ic" style={{ background: c }}><I size={20} /></span><div><small>{l}</small><b>{v}</b></div></div>)}</div>
+    <div className="g2">
+      <div className="card"><h4>{__('অনুমোদনের অপেক্ষায় পেমেন্ট')}</h4>
+        {!waiting.length ? <p className="mut">{__('কোনো পেমেন্ট অপেক্ষায় নেই')}</p> : waiting.slice(0, 5).map(p => <p key={p.id}><b>{p.shop}</b> · {__('৳')}{Number(p.amount).toLocaleString('en-IN')} · {p.plan_name}</p>)}
+        <button className="primary" onClick={() => go('pay')}>{__('পেমেন্ট পেজে যান')}</button></div>
+      <div className="card"><h4>{__('৭ দিনের মধ্যে মেয়াদ শেষ হবে')}</h4>
+        {!exp.length ? <p className="mut">{__('তথ্য নেই')}</p> : exp.map(s => <p key={s.id}><a className="lnk2" onClick={() => openShop(s.id)}><b>{s.name}</b></a> ({s.code}) · {day(s.expires_at)}</p>)}</div>
+    </div>
+    <div className="card"><h4>{__('সাম্প্রতিক কাজ')}</h4>
+      {!audit.length ? <p className="mut">{__('তথ্য নেই')}</p> : audit.slice(0, 6).map(a => <p key={a.id}>{when(a.at)} · {a.action} · {a.shop || '—'}</p>)}
+      <button onClick={() => go('log')}>{__('সব দেখুন')}</button></div>
+  </div>;
+}
+
+function Shops({ shops, openShop }) {
+  const [q, setQ] = useState('');
+  const list = shops.filter(s => !q.trim() || [s.code, s.name].some(v => String(v || '').toLowerCase().includes(q.trim().toLowerCase())));
+  return <div className="card"><h3>{__('সব দোকান')} ({shops.length})</h3>
+    <input aria-label={__('খুঁজুন')} placeholder={__('দোকানের নাম বা code দিয়ে খুঁজুন')} value={q} onChange={e => setQ(e.target.value)} />
+    <div className="scroll"><table><thead><tr>{['দোকানের code', 'দোকানের নাম', 'অবস্থা', 'মেয়াদ', 'বিক্রি সংখ্যা', 'শেষ বিক্রি'].map(h => <th key={h}>{__(h)}</th>)}</tr></thead><tbody>
+      {list.map(s => <tr key={s.id} className="clickrow" tabIndex={0} onClick={() => openShop(s.id)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openShop(s.id))}>
+        <td><b>{s.code}</b></td><td>{s.name}</td>
+        <td style={{ color: s.active ? 'var(--good)' : 'var(--bad)' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td>
+        <td style={{ color: s.expired ? 'var(--bad)' : undefined }}>{s.expires_at ? day(s.expires_at) : __('আজীবন')}{s.expired ? ' · ' + __('শেষ') : s.trial && s.expires_at ? ' · ' + __('ট্রায়াল') : ''}</td>
+        <td>{s.sales}</td><td>{when(s.last_sale)}</td></tr>)}
+    </tbody></table></div>
+    {!list.length && <p className="mut">{__('কিছু মেলেনি')}</p>}</div>;
+}
+
+function ShopDetail({ shop, back, say, reload, toggle }) {
+  const [confirmShop, setConfirmShop] = useState(null);
+  return <div className="stack">
+    <div className="card"><div className="inline"><button onClick={back}>← {__('সব দোকান')}</button><h3 style={{ margin: 0 }}>{shop.name} ({shop.code})</h3></div>
+      <div className="totals">
+        <div className="tile"><small>{__('অবস্থা')}</small><b style={{ color: shop.active ? 'var(--good)' : 'var(--bad)' }}>{shop.active ? __('চালু') : __('বন্ধ আছে')}</b></div>
+        <div className="tile"><small>{__('মেয়াদ')}</small><b>{shop.expires_at ? day(shop.expires_at) : __('আজীবন')}</b></div>
+        <div className="tile"><small>{__('ইউজার সংখ্যা')}</small><b>{shop.users}</b></div>
+        <div className="tile"><small>{__('পণ্য সংখ্যা')}</small><b>{shop.products}</b></div>
+        <div className="tile"><small>{__('বিক্রি সংখ্যা')}</small><b>{shop.sales}</b></div>
+        <div className="tile"><small>{__('শেষ বিক্রি')}</small><b>{when(shop.last_sale)}</b></div>
+      </div>
+      <p className="mut">{__('তৈরি')}: {when(shop.created_at)}</p>
+      <button className={shop.active ? 'danger' : 'primary'} onClick={() => shop.active ? setConfirmShop(shop) : toggle(shop)}>{shop.active ? __('দোকান বন্ধ করুন') : __('দোকান চালু করুন')}</button>
+    </div>
+    <div className="card"><Expiry key={'e' + shop.id} api={api} say={say} shop={shop} reload={reload} /></div>
+    <div className="card"><ShopUsers key={'u' + shop.id} shop={shop} say={say} /></div>
+    <ConfirmModal open={!!confirmShop} title={__('দোকান বন্ধ করুন')} danger confirmLabel={__('বন্ধ করুন')}
+      message={confirmShop ? __('{0} দোকানটি বন্ধ করবেন? ওই দোকানের কেউ ঢুকতে বা বিক্রি করতে পারবে না।', [confirmShop.name]) : ''}
+      onConfirm={() => { const sh = confirmShop; setConfirmShop(null); toggle(sh); }} onClose={() => setConfirmShop(null)} />
+  </div>;
+}
+
+function NewShop({ say, reload, go }) {
+  const [f, setF] = useState(EMPTY), [busy, setBusy] = useState(false);
+  const create = async e => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await api('/shops', { method: 'POST', body: f }); setF(EMPTY); say(__('দোকান তৈরি হয়েছে: {0}', [r.code])); await reload(); go('shops'); }
+    catch (x) { say(x.message, true); }
+    setBusy(false);
+  };
+  const field = (name, label, type = 'text') => <input required type={type} autoComplete={type === 'password' ? 'new-password' : 'off'} placeholder={label} aria-label={label} value={f[name]} onChange={e => setF({ ...f, [name]: e.target.value })} />;
+  return <div className="card"><h3>{__('নতুন দোকান যোগ করুন')}</h3>
+    <form className="superform" onSubmit={create}>{field('shopName', __('দোকানের নাম'))}{field('shop', __('দোকানের code'))}{field('username', __('ইউজারনেম'))}{field('password', __('পাসওয়ার্ড (৮+ অক্ষর)'), 'password')}<button disabled={busy}>{__('দোকান তৈরি করুন')}</button></form>
+    <p className="mut">{__('দোকান তৈরির পর এই code, ইউজারনেম ও পাসওয়ার্ড দিয়ে দোকানের মালিক লগইন করবেন।')}</p></div>;
+}
+
+function Log({ audit }) {
+  return <div className="card"><h3>{__('সাম্প্রতিক কাজ')}</h3><div className="scroll"><table><thead><tr><th>{__('সময়')}</th><th>{__('কাজ')}</th><th>{__('দোকান')}</th><th /></tr></thead><tbody>
+    {audit.map(a => <tr key={a.id}><td>{when(a.at)}</td><td>{a.action}</td><td>{a.shop || '—'}</td><td>{a.detail === '{}' ? '' : a.detail}</td></tr>)}
+  </tbody></table></div></div>;
+}
+
 function Panel() {
-  const [shops, setShops] = useState([]), [audit, setAudit] = useState([]), [open, setOpen] = useState(null), [f, setF] = useState(EMPTY), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [payments, setPayments] = useState([]), [expiry, setExpiry] = useState(null), [confirmShop, setConfirmShop] = useState(null);
-  const [, setLv] = useState(0); // re-render on language change (ShopUsers + SuperBilling render inside Panel, so they follow)
+  const [shops, setShops] = useState([]), [audit, setAudit] = useState([]), [payments, setPayments] = useState([]), [msg, setMsg] = useState(null);
+  const [tab, setTab] = useState('home'), [shopId, setShopId] = useState(null);
+  const [, setLv] = useState(0);
   useEffect(() => onLangChange(() => setLv(v => v + 1)), []);
   const say = (text, bad) => setMsg({ text, bad });
   const load = () => Promise.all([api('/shops'), api('/audit'), api('/payments')]).then(([s, a, p]) => { setShops(s); setAudit(a); setPayments(p); }).catch(e => say(e.message, true));
   useEffect(() => { load(); }, []);
-  const toggle = async s => {
-    try { await api(`/shops/${s.id}`, { method: 'PUT', body: { active: !s.active } }); await load(); } catch (e) { say(e.message, true); }
-  };
-  const create = async e => {
-    e.preventDefault(); setBusy(true); setMsg(null);
-    try { const r = await api('/shops', { method: 'POST', body: f }); setF(EMPTY); say(__('দোকান তৈরি হয়েছে: {0}', [r.code])); await load(); }
-    catch (x) { say(x.message, true); }
-    setBusy(false);
-  };
-  const field = (name, label, type = 'text') => <input required type={type} autoComplete={type === 'password' ? 'new-password' : 'off'} placeholder={label} value={f[name]} onChange={e => setF({ ...f, [name]: e.target.value })} />;
-  return <div className="main super"><div className="page">
-    <div className="superhead"><h2 className="ptitle">{__('Super Admin')}</h2><Lang /><button onClick={load}>{__('রিফ্রেশ')}</button><button onClick={() => { sessionStorage.removeItem('st'); location.reload(); }}>{__('লগআউট')}</button></div>
-    {msg && <p role="status" style={{ color: msg.bad ? 'var(--bad)' : 'var(--good)', fontWeight: 600 }}>{msg.text}</p>}
-    <Payments api={api} say={say} when={when} payments={payments} reload={load} />
-    <h3>{__('সব দোকান')} ({shops.length})</h3>
-    <div className="scroll"><table><thead><tr>{['দোকানের code', 'দোকানের নাম', 'অবস্থা', 'মেয়াদ', 'ইউজার সংখ্যা', 'পণ্য সংখ্যা', 'বিক্রি সংখ্যা', 'শেষ বিক্রি', 'তৈরি'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>
-      {shops.map(s => <tr key={s.id}><td><b>{s.code}</b></td><td>{s.name}</td><td style={{ color: s.active ? 'var(--good)' : 'var(--bad)' }}>{s.active ? __('চালু') : __('বন্ধ আছে')}</td><td style={{ color: s.expired ? 'var(--bad)' : undefined }}>{s.expires_at ? day(s.expires_at) : __('আজীবন')}{s.expired ? ' · ' + __('শেষ') : s.trial && s.expires_at ? ' · ' + __('ট্রায়াল') : ''}</td><td>{s.users}</td><td>{s.products}</td><td>{s.sales}</td><td>{when(s.last_sale)}</td><td>{when(s.created_at)}</td>
-        <td className="acts"><button onClick={() => setOpen(open === s.id ? null : s.id)}>{__('user দেখুন')}</button> <button onClick={() => setExpiry(expiry === s.id ? null : s.id)}>{__('মেয়াদ')}</button> <button onClick={() => s.active ? setConfirmShop(s) : toggle(s)}>{s.active ? __('বন্ধ করুন') : __('চালু করুন')}</button></td></tr>)}
-    <ConfirmModal open={!!confirmShop} title={__('দোকান বন্ধ করুন')} danger confirmLabel={__('বন্ধ করুন')}
-      message={confirmShop ? __('{0} দোকানটি বন্ধ করবেন? ওই দোকানের কেউ ঢুকতে বা বিক্রি করতে পারবে না।', [confirmShop.name]) : ''}
-      onConfirm={() => { const sh = confirmShop; setConfirmShop(null); toggle(sh); }} onClose={() => setConfirmShop(null)} />
-    </tbody></table></div>
-    {shops.find(s => s.id === open) && <ShopUsers key={open} shop={shops.find(s => s.id === open)} say={say} />}
-    {shops.find(s => s.id === expiry) && <Expiry key={expiry} api={api} say={say} shop={shops.find(s => s.id === expiry)} reload={load} />}
-    <Plans api={api} say={say} />
-    <h3>{__('নতুন দোকান যোগ করুন')}</h3>
-    <form className="superform" onSubmit={create}>{field('shopName', __('দোকানের নাম'))}{field('shop', __('দোকানের code'))}{field('username', __('ইউজারনেম'))}{field('password', __('পাসওয়ার্ড'), 'password')}<button disabled={busy}>{__('দোকান তৈরি করুন')}</button></form>
-    <h3>{__('সাম্প্রতিক কাজ')}</h3>
-    <div className="scroll"><table><thead><tr><th>{__('সময়')}</th><th>{__('কাজ')}</th><th>{__('দোকান')}</th><th /></tr></thead><tbody>
-      {audit.map(a => <tr key={a.id}><td>{when(a.at)}</td><td>{a.action}</td><td>{a.shop || '—'}</td><td>{a.detail === '{}' ? '' : a.detail}</td></tr>)}
-    </tbody></table></div>
-  </div></div>;
+  const go = t => { setTab(t); setShopId(null); setMsg(null); };
+  const openShop = id => { setTab('shops'); setShopId(id); setMsg(null); };
+  const toggle = async s => { try { await api(`/shops/${s.id}`, { method: 'PUT', body: { active: !s.active } }); await load(); } catch (e) { say(e.message, true); } };
+  const waiting = payments.filter(p => p.status === 'pending').length;
+  const NAV = [['home', LayoutDashboard, __('ওভারভিউ')], ['shops', Store, __('দোকান')], ['new', PlusCircle, __('নতুন দোকান')], ['pay', CreditCard, __('পেমেন্ট'), waiting], ['plans', Tags, __('Plan')], ['billing', Wallet, __('টাকা নেওয়ার নম্বর')], ['log', ScrollText, __('সাম্প্রতিক কাজ')]];
+  const shop = shops.find(s => s.id === shopId);
+  const title = (NAV.find(n => n[0] === tab) || [])[2];
+  return <div className="shell super">
+    <aside className="aside"><div className="brand">Super Admin</div>
+      {NAV.map(([id, I, label, n]) => <button key={id} className={tab === id ? 'on' : ''} title={label} onClick={() => go(id)}><span className="nav-icon"><I size={18} strokeWidth={2.1} /></span><span>{label}</span>{!!n && <span className="badge">{n}</span>}</button>)}
+      <div style={{ flex: 1 }} /><Lang /><button onClick={load} title={__('রিফ্রেশ')}><RefreshCw size={18} /><span>{__('রিফ্রেশ')}</span></button>
+      <button onClick={() => { sessionStorage.removeItem('st'); location.reload(); }} title={__('লগআউট')}><LogOut size={18} /><span>{__('লগআউট')}</span></button></aside>
+    <main className="main"><div className="page">
+      <h2 className="ptitle">{tab === 'shops' && shop ? shop.name : title}</h2>
+      {msg && <p role="status" style={{ color: msg.bad ? 'var(--bad)' : 'var(--good)', fontWeight: 600 }}>{msg.text}</p>}
+      {tab === 'home' && <Home shops={shops} payments={payments} audit={audit} go={go} openShop={openShop} />}
+      {tab === 'shops' && (shop ? <ShopDetail key={shop.id} shop={shop} back={() => setShopId(null)} say={say} reload={load} toggle={toggle} /> : <Shops shops={shops} openShop={openShop} />)}
+      {tab === 'new' && <NewShop say={say} reload={load} go={go} />}
+      {tab === 'pay' && <div className="card"><Payments api={api} say={say} when={when} payments={payments} reload={load} /></div>}
+      {tab === 'plans' && <div className="card"><Plans api={api} say={say} part="plans" /></div>}
+      {tab === 'billing' && <div className="card"><Plans api={api} say={say} part="billing" /></div>}
+      {tab === 'log' && <Log audit={audit} />}
+    </div></main>
+  </div>;
 }
 
 export default function SuperAdmin() {

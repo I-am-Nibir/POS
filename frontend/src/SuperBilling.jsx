@@ -39,7 +39,7 @@ function PlanRow({ plan, save }) {
     <td className="acts"><button onClick={() => save(plan.id, { name: f.name, price: Number(f.price), days: Number(f.days) })}>{__('সেভ')}</button> <button onClick={() => save(plan.id, { active: !plan.active })}>{plan.active ? __('বন্ধ করুন') : __('চালু করুন')}</button></td></tr>;
 }
 
-export function Plans({ api, say }) {
+export function Plans({ api, say, part }) {
   const [plans, setPlans] = useState([]), [f, setF] = useState(NEW_PLAN), [billing, setBilling] = useState(null);
   const load = () => api('/plans').then(setPlans).catch(e => say(e.message, true));
   useEffect(() => { load(); api('/billing').then(setBilling).catch(e => say(e.message, true)); }, []);
@@ -48,12 +48,13 @@ export function Plans({ api, say }) {
   const add = async e => { e.preventDefault(); if (await run(() => api('/plans', { method: 'POST', body: { name: f.name, price: Number(f.price), days: Number(f.days) } }), __('সেভ হয়েছে'))) setF(NEW_PLAN); };
   const field = (k, label, props) => <input required placeholder={label} aria-label={label} {...props} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} />;
   const bill = (k, label) => <label>{label}<input inputMode="numeric" maxLength={11} placeholder="01XXXXXXXXX" value={billing[k]} onChange={e => setBilling({ ...billing, [k]: e.target.value })} /></label>;
-  return <><h3>{__('Plan')}</h3>
+  return <>{part !== 'billing' && <><h3>{__('Plan')}</h3>
     {!!plans.length && <div className="scroll"><table><thead><tr>{['নাম', 'দাম', 'মেয়াদ (দিন)', 'অবস্থা'].map(h => <th key={h}>{__(h)}</th>)}<th /></tr></thead><tbody>{plans.map(p => <PlanRow key={p.id} plan={p} save={save} />)}</tbody></table></div>}
     <form className="superform" onSubmit={add}>{field('name', __('Plan-এর নাম'), { maxLength: 60 })}{field('price', __('দাম'), { type: 'number', min: 1, step: '0.01' })}{field('days', __('মেয়াদ (দিন)'), { type: 'number', min: 1, max: 3650 })}<button>{__('Plan যোগ করুন')}</button></form>
-    <h3>{__('টাকা নেওয়ার নম্বর')}</h3>
+    </>}
+    {part !== 'plans' && <><h3>{__('টাকা নেওয়ার নম্বর')}</h3>
     {billing && <form className="superform billing" onSubmit={e => { e.preventDefault(); run(() => api('/billing', { method: 'PUT', body: billing }), __('সেভ হয়েছে')); }}>
-      {bill('bkash', __('বিকাশ নম্বর'))}{bill('nagad', __('নগদ নম্বর'))}<label className="wide">{__('দোকানের জন্য নির্দেশনা')}<textarea maxLength={500} rows={2} value={billing.note} onChange={e => setBilling({ ...billing, note: e.target.value })} /></label><button>{__('সেভ')}</button></form>}</>;
+      {bill('bkash', __('বিকাশ নম্বর'))}{bill('nagad', __('নগদ নম্বর'))}<label className="wide">{__('দোকানের জন্য নির্দেশনা')}<textarea maxLength={500} rows={2} value={billing.note} onChange={e => setBilling({ ...billing, note: e.target.value })} /></label><button>{__('সেভ')}</button></form>}</>}</>;
 }
 
 export function Expiry({ api, say, shop, reload }) {
