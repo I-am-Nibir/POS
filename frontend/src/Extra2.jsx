@@ -260,46 +260,66 @@ function Bar({
 }
 export function Labels() {
   const [l, setL] = useState([]);
-  const [sel, setSel] = useState({});
-  useEffect(() => {
-    api('/products/manage').then(setL);
-  }, []);
-  const out = l.flatMap(p => Array(+sel[p.id] || 0).fill(p));
-  return <div><div className="noprint" style={box}><b>{__("বার্কোড লেবেল — কয়টা কপি লাগবে লিখুন")}</b><button style={{
-        ...b,
-        float: 'right'
-      }} onClick={() => window.print()}>{__("প্রিন্ট")}</button>
-  <div style={{
-        maxHeight: 260,
-        overflow: 'auto',
-        marginTop: 8
-      }}>{l.map(p => <div key={p.id} style={{
-          display: 'flex',
-          gap: 8,
-          padding: 2,
-          alignItems: 'center'
-        }}><input type="number" min="0" style={{
-            width: 60
-          }} value={sel[p.id] || ''} onChange={x => setSel({
-            ...sel,
-            [p.id]: x.target.value
-          })} />{p.name} {p.size} {p.color} <small>({p.stock})</small></div>)}</div></div>
-  <div style={{
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: 4
-    }}>{out.map((p, i) => <div key={i} className="paper" style={{
-        width: '50mm',
-        height: '30mm',
-        border: '1px dashed #bbb',
-        padding: 4,
-        textAlign: 'center',
-        fontSize: 10,
-        pageBreakInside: 'avoid',
-        background: '#fff',
-        color: '#111'
+  const [sel, setSel] = useState({});          // { [productId]: কপির সংখ্যা }
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('');
+  const [onlySel, setOnlySel] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => { api('/products/manage').then(setL).catch(e => setErr(e.message)); }, []);
+  const norm = v => String(v || '').trim().toLowerCase();
+  const cats = [...new Set(l.map(p => p.category).filter(Boolean))].sort();
+  const visible = l.filter(p => (!cat || p.category === cat)
+    && (!onlySel || Number(sel[p.id]) > 0)
+    && (!norm(q) || [p.name, p.sku, p.barcode, p.size, p.color, p.brand].some(v => norm(v).includes(norm(q)))));
+  const setQty = (id, n) => setSel(x => { const y = { ...x }; const v = Math.max(0, Math.floor(Number(n) || 0)); if (v) y[id] = v; else delete y[id]; return y; });
+  const bump = (id, d) => setQty(id, (Number(sel[id]) || 0) + d);
+  // বার্কোড স্ক্যান করলে ওই পণ্যের একটা কপি যোগ হয়
+  const scanAdd = code => {
+    const c = norm(code);
+    const p = l.find(x => norm(x.barcode) === c || norm(x.sku) === c);
+    if (p) { bump(p.id, 1); setMsg(`${p.name} +1`); setQ(''); }
+    else setQ(String(code));
+  };
+  const onKey = e => { if (e.key === 'Enter' && q.trim()) { e.preventDefault(); scanAdd(q); } };
+  const allVisibleOne = () => setSel(x => { const y = { ...x }; visible.forEach(p => { if (!y[p.id]) y[p.id] = 1; }); return y; });
+  const useStock = () => setSel(() => { const y = {}; visible.forEach(p => { const n = Math.max(0, Math.min(Number(p.stock) || 0, 200)); if (n) y[p.id] = n; }); return y; });
+  const clearAll = () => setSel({});
+  const total = Object.values(sel).reduce((a, n) => a + (Number(n) || 0), 0);
+  const picked = l.filter(p => Number(sel[p.id]) > 0);
+  const out = picked.flatMap(p => Array(Number(sel[p.id])).fill(p));
+  return <div>
+    <div className="noprint" style={box}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <input placeholder={__("নাম, SKU বা বারকোড লিখুন / স্ক্যান করুন")} value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey} style={{ flex: 1, minWidth: 220 }} />
+        <select value={cat} onChange={e => setCat(e.target.value)}><option value="">{__("সব ক্যাটাগরি")}</option>{cats.map(c => <option key={c} value={c}>{c}</option>)}</select>
+        <label><input type="checkbox" checked={onlySel} onChange={e => setOnlySel(e.target.checked)} /> {__("শুধু বাছাইকৃত")}</label>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <button onClick={allVisibleOne}>{__("দেখানো সবাইকে ১ কপি")}</button>
+        <button onClick={useStock}>{__("স্টক অনুযায়ী কপি")}</button>
+        <button onClick={clearAll}>{__("সব বাদ")}</button>
+        <span style={{ flex: 1 }} />
+        <b>{__("মোট লেবেল")}: {total} · {__("পণ্য")}: {picked.length}</b>
+        <button style={b} disabled={!total} onClick={() => window.print()}>{__("প্রিন্ট")}</button>
+      </div>
+      {msg && <small style={{ color: 'var(--good)' }}>{msg}</small>}{err && <small className="err-text">{err}</small>}
+      <div style={{ maxHeight: 360, overflow: 'auto', marginTop: 6, border: '1px solid #ddd', borderRadius: 6 }}>
+        {!visible.length ? <p style={{ padding: 10, margin: 0 }}>{__("কোনো পণ্য মেলেনি")}</p> : visible.map(p => <div key={p.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, padding: '6px 8px', alignItems: 'center', borderBottom: '1px solid #eee', background: Number(sel[p.id]) > 0 ? 'rgba(20,184,166,.12)' : 'transparent' }}>
+          <div><b>{p.name}</b> {p.size} {p.color} <small className="mut">· {p.sku}{p.barcode ? ' · ' + p.barcode : ''} · {__("স্টক")} {p.stock}</small></div>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <button aria-label={__("কমান")} onClick={() => bump(p.id, -1)} disabled={!sel[p.id]}>−</button>
+            <input type="number" min="0" aria-label={__("কপি")} style={{ width: 56, textAlign: 'center' }} value={sel[p.id] || ''} onChange={e => setQty(p.id, e.target.value)} />
+            <button aria-label={__("বাড়ান")} onClick={() => bump(p.id, 1)}>+</button>
+          </div>
+        </div>)}
+      </div>
+    </div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{out.map((p, i) => <div key={i} className="paper" style={{
+        width: '50mm', height: '30mm', border: '1px dashed #bbb', padding: 4, textAlign: 'center', fontSize: 10, pageBreakInside: 'avoid', background: '#fff', color: '#111'
       }}>
-   <b>{p.name}</b> {p.size} {p.color}<br /><Bar code={p.barcode || p.sku} /><br /><b>{__("৳")}{p.price}</b></div>)}</div></div>;
+      <b>{p.name}</b> {p.size} {p.color}<br /><Bar code={p.barcode || p.sku} /><br /><b>{__("৳")}{p.price}</b></div>)}</div>
+  </div>;
 }
 async function dl(t, from, to) {
   const r = await fetch(`/api/export/${t}?from=${from}&to=${to}`, {

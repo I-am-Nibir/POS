@@ -393,7 +393,7 @@ export default function Sell({ dark, onToggleTheme, onExchange }) {
       beep(1);
       try {
         if(receiptCfg.printMode==='auto') {
-          const ok = receipt({...r,rounding:r.rounding??snap.rounding,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
+          const ok = receipt({...r,paid:r.paid??snap.paid,change:r.change??0,rounding:r.rounding??snap.rounding,customer:snap.customerName,pointsRedeemed:r.pointsRedeemed||0,pointsEarned:r.pointsEarned||0,pointsBalance:r.pointsBalance??(snap.customerId?currentPoints:null)}, lines, total, vat, dFinal+cd+loyaltyDiscount, {...receiptCfg,method,paid,customer:snap.customerName,cashier:user.username});
           // Blocked popup: keep the sale confirmation (incl. change/due) and
           // the msg reprint button, but tell the user pop-ups are blocked.
           if (ok === false) setMsg({ ...successMsg, t: successMsg.t + ' — ' + __('রসিদ খুলতে পপ-আপ অনুমতি দিন') });
