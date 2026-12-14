@@ -431,7 +431,7 @@ module.exports = ({ app, db, auth, wrap, parse, err, log, z, vat_, currentVat })
       returnedItems: returnedItems.map(x => ({ saleItemId: x.sale_item_id, productId: x.product_id, name: x.name, qty: x.qty, unitValue: Number(x.unit_value), condition: x.condition })),
       replacements: replacements.map(x => ({ productId: x.product_id, name: x.name, qty: x.qty, unitPrice: Number(x.unit_price) })),
       totals: { returnedValue: Number(ex.returned_value), replacementValue: Number(ex.replacement_value), rounding: Number(ex.rounding || 0) },
-      topUp: { extraPaid: Number(ex.extra_paid || 0) },
+      topUp: { extraPaid: Number(ex.extra_paid || 0), changeGiven: Number(ex.change_given || 0), received: r2(Number(ex.extra_paid || 0) + Number(ex.change_given || 0)) },
       credit, dueAdjusted: Number(ex.due_adjusted || 0),
     };
   }));
