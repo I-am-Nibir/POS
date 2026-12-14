@@ -74,7 +74,13 @@ app.get('/api/products',auth(),wrap(async (req,res)=>{const q=String(req.query.q
   "select count(*) n from products where active=1 and (is_demo=0 or ?=1) and (?='' or name ilike ? or sku ilike ? or coalesce(barcode,'') ilike ?)",[d,q,pat,pat,pat],
   'select id,name,sku,barcode,price,stock,low_stock,vat_rate,size,color,category,brand,batch_no,expiry_date from products where active=1 and (is_demo=0 or ?=1) and (?=\'\' or name ilike ? or sku ilike ? or coalesce(barcode,\'\') ilike ?) order by name',[d,q,pat,pat,pat])}));
 const P=z.object({name:z.string().min(1).max(120),sku:z.string().min(1).max(40),barcode:z.string().max(40).optional(),price:z.number().min(0),cost:z.number().min(0).default(0),stock:z.number().int().min(0).default(0),low_stock:z.number().int().min(0).default(5),vat_rate:z.number().min(0).max(100).default(0),size:z.string().max(20).optional(),color:z.string().max(20).optional(),category:z.string().max(40).optional(),brand:z.string().max(40).optional()});
-app.post('/api/products',auth('admin','manager'),wrap(async req=>{const d=parse(P,req.body);
+// পণ্যের ফর্মের ভুল হলে কোন ঘরে ভুল তা বলা হয়
+const PMSG={name:'পণ্যের নাম দিন (১২০ অক্ষরের মধ্যে)',sku:'SKU দিন (৪০ অক্ষরের মধ্যে)',barcode:'বার্কোড ৪০ অক্ষরের বেশি হবে না',price:'বিক্রয় মূল্য ০ বা তার বেশি দিন',cost:'কস্ট ০ বা তার বেশি দিন',stock:'স্টক পূর্ণ সংখ্যায় ০ বা তার বেশি দিন',low_stock:'লো-স্টক লেভেল পূর্ণ সংখ্যায় ০ বা তার বেশি দিন',vat_rate:'ভ্যাট ০ থেকে ১০০-র মধ্যে দিন'};
+const parseProduct=b=>{const r=P.safeParse(b);if(!r.success){const k=r.error.issues[0]?.path?.[0];throw err(400,PMSG[k]||'পণ্যের তথ্য ঠিক নেই')}return r.data};
+// একই বার্কোড দুই পণ্যে চলবে না (খালি বার্কোড বাদ)
+const BC_TAKEN='This barcode already exists';
+app.post('/api/products',auth('admin','manager'),wrap(async req=>{const d=parseProduct(req.body);
+ if(d.barcode&&await db.prepare('select 1 from products where barcode=? and active=1').get(d.barcode))throw err(409,BC_TAKEN);
  try{const r=await db.prepare('insert into products(name,sku,barcode,price,cost,stock,low_stock,vat_rate,size,color,category,brand) values(@name,@sku,@barcode,@price,@cost,@stock,@low_stock,@vat_rate,@size,@color,@category,@brand)').run({barcode:null,size:null,color:null,category:null,brand:null,...d});
  await log(req.user.id,'product_create',d);return{id:r.lastInsertRowid}}catch(e){if(e.code!=='23505')throw e;throw err(409,'This SKU already exists')}}));
 app.put('/api/products/:id',auth('admin','manager'),wrap(async req=>{return db.transaction(async()=>{
@@ -82,8 +88,9 @@ app.put('/api/products/:id',auth('admin','manager'),wrap(async req=>{return db.t
  const old=await db.prepare('select * from products where id=?').get(+req.params.id);if(!old)throw err(404,'Product not found');
  const merged={...Object.fromEntries(Object.entries(old).filter(([,v])=>v!==null)),...req.body};
  for(const k of ['barcode','size','color','category','brand'])if(merged[k]===null)delete merged[k];
- const d=parse(P,merged);
+ const d=parseProduct(merged);
  if(await db.prepare('select 1 from products where sku=? and id<>?').get(d.sku,old.id))throw err(409,'This SKU already exists');
+ if(d.barcode&&await db.prepare('select 1 from products where barcode=? and id<>? and active=1').get(d.barcode,old.id))throw err(409,BC_TAKEN);
  await db.prepare('update products set name=@name,sku=@sku,barcode=@barcode,price=@price,cost=@cost,stock=@stock,low_stock=@low_stock,vat_rate=@vat_rate,size=@size,color=@color,category=@category,brand=@brand where id=@id').run({barcode:null,size:null,color:null,category:null,brand:null,...d,id:+req.params.id});
  await log(req.user.id,'product_update',{id:req.params.id,...d});return{ok:1}})()}));
 
