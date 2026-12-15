@@ -82,6 +82,8 @@ export function receiptHtml(r, lines, total, vat, disc, settings = {}) {
     + row(__('সর্বমোট'), '৳' + num(total), 'total')
     + (s.showPayment && r.method ? row(__('মাধ্যম'), tv(r.method)) : '')
     + row(__('পরিশোধ'), num(r.paid ?? total))
+    + (r.cashReceived != null && ['cash', 'due'].includes(r.method) && Number(r.paid ?? total) - Number(r.cashReceived) > 0.005
+      ? row(__('ক্যাশ'), num(r.cashReceived)) + row(__('গিফট/ভাউচার/ক্রেডিট'), num(Number(r.paid ?? total) - Number(r.cashReceived))) : '')
     + (r.change > 0 ? row(__('ফেরত টাকা'), num(r.change)) : '')
     + (r.due > 0 ? row(__('বাকি'), num(r.due)) : '')
     + (Number(r.pointsRedeemed) > 0 ? row(__('ভাঙানো পয়েন্ট'), r.pointsRedeemed) : '')

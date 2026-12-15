@@ -133,7 +133,7 @@ export default function App() {
   // মেয়াদ শেষ বা ৩ দিনের কম থাকলে সবাই দেখে; trial চলাকালে admin সবসময় দেখে
   const warn = sub && sub.expiresAt && tab !== 'sub' && (sub.expired || sub.daysLeft <= 3 || (sub.trial && user.role === 'admin'));
   return <div className={'shell' + (tab === 'pos' ? ' posmode' : '') + (fontSize === 'large' ? ' font-large' : '')}>
-  <aside className="aside"><div className="brand">{tab === 'pos' ? 'D' : 'Dokan POS'}</div>
+  <aside className={'aside' + (tab === 'pos' && NAV.some(n => n.children && expanded[n.id]) ? ' wide' : '')}><div className="brand">{tab === 'pos' ? 'D' : 'Dokan POS'}</div>
    {NAV.filter(n=>n.show).map(item=>item.children ? <div className="nav-group" key={item.id}><button className={'nav-parent '+(item.children.some(c=>c.id===tab)?'on':'')} title={item.label} onClick={()=>setExpanded(x=>({...x,[item.id]:!x[item.id]}))}><span className="nav-icon"><item.icon size={18} strokeWidth={2.1}/></span><span>{item.label}</span><ChevronDown className={'nav-chevron '+(expanded[item.id]?'open':'')} size={15}/></button>{expanded[item.id]&&<div className="nav-children">{item.children.filter(c=>c.show).map(c=>renderNavItem(c,true))}</div>}</div> : renderNavItem(item))}
    <div style={{
         flex: 1
